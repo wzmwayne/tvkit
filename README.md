@@ -94,6 +94,10 @@ bash tvkit/build.sh
 
 见 [docs/NOFLASH_INSTALL.md](docs/NOFLASH_INSTALL.md)：支持 `adb root` 写入 `/system`（推荐、恢复出厂仍保留）、纯 `/data` 运行（不改系统）、Magisk/KernelSU 模块等方案，也包含 `tvkit/tools/install_noflash.sh` 脚本用法。
 
+## Root 与 su（建议）
+
+TVKit 自带受管 root：`tvrootd` 守护进程 + `tvsu` 客户端（非 setuid，通过 abstract socket `tvrootd` 按白名单授权并审计）。**建议用本项目的 `tvsu` 替换系统原有的 `su`**：把 `tvsu` 放到原 `su` 路径（如 `/system/xbin/su` 或 `/system/bin/su`，`chmod 755`），并移除原 su（保留一份 `su.orig` 备份以便救援）。`tvsu` 兼容 `su -c "cmd"` 与 `su 0 cmd` 形式，这样依赖 `su` 的应用/脚本也会统一走 TVKit 的受管 root 与审计。详细步骤与风险提示见 [docs/NOFLASH_INSTALL.md](docs/NOFLASH_INSTALL.md)。
+
 ## 许可
 
 本项目源码以 MIT 许可证发布，见 [LICENSE](LICENSE)。第三方组件许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

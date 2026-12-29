@@ -78,6 +78,30 @@ adb install -r tvkit/build/TVKit.apk
 
 可以打开桌面/设置等界面，但按键校准、网络/时间写入、应用管理、局域网安装、终端、日志等依赖 `tvrootd`/`tvkeyd` 的功能会提示服务不可用。不是完整安装。
 
+## 关于 su（建议：用 tvsu 替代原有 su）
+
+TVKit 自带受管 root：`tvrootd`（root 守护进程）+ `tvsu`（非 setuid 客户端）。`tvsu` 通过 abstract socket `tvrootd` 请求执行，授权按 UID/包名白名单控制，并写入 `tvkit-root.log` 审计；支持 `tvsu <command...>`、`tvsu -c "cmd"` 以及兼容旧写法的 `tvsu 0 cmd`（等价于 `su -c` / `su 0` 的常见用法）。
+
+**建议用我们的 `tvsu` 替换系统原有的 `su`**（例如 PHH su、Magisk 内置 su 或其它第三方 su），让所有请求统一经由 TVKit 的受管 rootd 授权与审计，而不是保留绕过管理的开放 su。参考步骤（先确认 `tvrootd` 已正常运行并可授权，否则替换后会失去常规 su 入口）：
+
+```bash
+adb root
+adb shell 'mount -o remount,rw /'
+# 备份原 su（可选，作为救援；确认路径以设备实际为准）
+adb shell 'cp /system/xbin/su /system/xbin/su.orig 2>/dev/null || cp /system/bin/su /system/bin/su.orig 2>/dev/null || true'
+# 用 tvsu 替换（两个路径存在哪个就替换哪个；也可二者都放同一份 tvsu）
+adb push tvkit/build/native/tvsu /system/xbin/su
+adb shell 'chmod 755 /system/xbin/su'
+adb push tvkit/build/native/tvsu /system/bin/su
+adb shell 'chmod 755 /system/bin/su'
+adb shell 'restorecon /system/xbin/su /system/bin/su 2>/dev/null || true'
+```
+
+说明：
+- 本项目镜像/方案 A 已不安装旧的 `/system/xbin/su`，而是保留 `/system/bin/tvsu`；把 `tvsu` 放到 `su` 路径只是为了兼容那些只会调用 `su` 的应用/脚本。
+- 替换前务必备份原 su 并确保 `tvrootd` 可以正常响应 `tvsu id`；替换后普通 shell 调用 `su` 将按 rootd 白名单决定是否授权（`com.tvkit.box` 与 uid 0 默认允许，其他 UID 可能触发 `RootRequestActivity` 询问）。
+- 如果不确定是否需要，可先保留原 su，仅使用 `tvsu`；但不要保留一个绕过 TVKit 授权与审计的旧 su 给不受信任应用使用。
+
 ## 安装后检查
 
 ```bash
