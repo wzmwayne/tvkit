@@ -23,11 +23,12 @@
 
 渠道策略：仅使用 **SourceForge** 作为外部固件下载渠道（不使用主流大网盘）：
 
-- 主链接（SourceForge 文件页）：https://sourceforge.net/projects/tvkit/files/firmware/TVKit_L3A14.7z/
-- 直链下载：https://sourceforge.net/projects/tvkit/files/firmware/TVKit_L3A14.7z/download
+- 文件目录（SourceForge Files）：https://sourceforge.net/projects/tvkit/files/firmware/
+- 镜像直链下载（会跳转到 SourceForge 镜像）：https://downloads.sourceforge.net/project/tvkit/firmware/TVKit_L3A14.7z
 - 项目页：https://sourceforge.net/projects/tvkit/
 - 文件名：`TVKit_L3A14.7z`（内含 `TVKit_L3A14.img`）
-- 上传时间：2026-12-29，已核对远端大小 721,415,453 B 与本地一致。
+- 上传时间：2026-12-29；远端文件大小 721,415,453 B（与本地一致），Content-Type `application/x-7z-compressed`。
+- 注：SourceForge 项目页的 `/files/.../download` 网页入口当前可能返回 404（前端索引/缓存问题），请使用上面的镜像直链或直接访问文件目录页。
 
 说明：
 - huang1111 等小众网盘适合国内分享，但服务规模较小、长期稳定性有限，建议保留 SourceForge 备用镜像并保存好本地压缩包。
