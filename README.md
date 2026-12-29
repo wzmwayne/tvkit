@@ -95,7 +95,7 @@ bash tvkit/build.sh
 
 ## 固件镜像下载（不随仓库分发）
 
-本仓库不托管固件镜像；整合固件的版本、校验值与外部网盘链接见 [docs/FIRMWARE.md](docs/FIRMWARE.md)。也可使用自己的底包按 [docs/NOFLASH_INSTALL.md](docs/NOFLASH_INSTALL.md) 或 [docs/EMBEDDING.md](docs/EMBEDDING.md) 自行安装/嵌入。
+本仓库不托管固件镜像；整合固件使用的底包来自网络流传、**无法溯源**（版权归原权利人，本项目不主张权利），仅建议用于自有设备学习/备份、非商用，详见 [docs/FIRMWARE.md](docs/FIRMWARE.md)。也可使用自己的底包按 [docs/NOFLASH_INSTALL.md](docs/NOFLASH_INSTALL.md) 或 [docs/EMBEDDING.md](docs/EMBEDDING.md) 自行安装/嵌入。
 
 ## 嵌入其他镜像
 
