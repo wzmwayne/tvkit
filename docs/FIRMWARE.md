@@ -28,6 +28,7 @@
 - 镜像直链下载（会跳转到 SourceForge 镜像）：https://downloads.sourceforge.net/project/tvkit/firmware/TVKit_L3A14.7z
 - 项目页：https://sourceforge.net/projects/tvkit/
 - 文件名：`TVKit_L3A14.7z`（内含 `TVKit_L3A14.img`）
+- 固件说明 README（SourceForge 同目录）：https://downloads.sourceforge.net/project/tvkit/firmware/README.txt
 - 上传时间：2026-12-29；远端文件大小 721,415,453 B（与本地一致），Content-Type `application/x-7z-compressed`。
 
 说明：
