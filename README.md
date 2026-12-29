@@ -33,9 +33,11 @@ tvkit/
 │   └── system/{bin,etc,usr/...}
 ├── tools/install_noflash.sh     不刷机安装脚本（adb root：system/data 两种模式）
 ├── tools/gen_boot_assets.py     启动 Logo/动画生成脚本
+├── tools/gen_tvkey_kl.py        从目标 Generic.kl 生成无重复键码的 tvkey.kl
 ├── tools/flash_direct.sh        不经打包/解包，直接用裸分区文件 USB 刷写（g12a）
 ├── tools/webview/               WebView 提供者覆盖层源码（priority 9999，注册 Thorium WebView）
 ├── docs/NOFLASH_INSTALL.md      不刷机安装 TVKit 及工具（adb/Magisk 方案）
+├── docs/EMBEDDING.md            将 TVKit 应用与功能嵌入其他 Android 镜像
 ├── build.sh                     构建 APK
 ├── build_native.sh              构建 tvkeyd/tvsu/tvkit-root.jar
 ├── README.md
@@ -89,6 +91,10 @@ bash tvkit/build.sh
 ```
 
 刷机工具/二进制（`update`、`aml_image_v2_packer` 等）需自备，不在本仓库内。
+
+## 嵌入其他镜像
+
+见 [docs/EMBEDDING.md](docs/EMBEDDING.md)：文件放置、fs_config/file_contexts、init/SELinux（`seclabel`）、按键布局生成、权限与 su、默认桌面/向导、WebView、分区大小与跨 ROM/ABI 兼容性。
 
 ## 不刷机安装
 
