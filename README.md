@@ -38,6 +38,7 @@ tvkit/
 ├── tools/webview/               WebView 提供者覆盖层源码（priority 9999，注册 Thorium WebView）
 ├── docs/NOFLASH_INSTALL.md      不刷机安装 TVKit 及工具（adb/Magisk 方案）
 ├── docs/EMBEDDING.md            将 TVKit 应用与功能嵌入其他 Android 镜像
+├── docs/FIRMWARE.md             整合固件镜像版本/校验值/外部下载说明（不随仓库分发）
 ├── build.sh                     构建 APK
 ├── build_native.sh              构建 tvkeyd/tvsu/tvkit-root.jar
 ├── README.md
@@ -91,6 +92,10 @@ bash tvkit/build.sh
 ```
 
 刷机工具/二进制（`update`、`aml_image_v2_packer` 等）需自备，不在本仓库内。
+
+## 固件镜像下载（不随仓库分发）
+
+本仓库不托管固件镜像；整合固件的版本、校验值与外部网盘链接见 [docs/FIRMWARE.md](docs/FIRMWARE.md)。也可使用自己的底包按 [docs/NOFLASH_INSTALL.md](docs/NOFLASH_INSTALL.md) 或 [docs/EMBEDDING.md](docs/EMBEDDING.md) 自行安装/嵌入。
 
 ## 嵌入其他镜像
 
