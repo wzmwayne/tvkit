@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tvk_bg">#FF0E0E0E</color>
+    <color name="tvk_surface">#FF181818</color>
+    <color name="tvk_subtle">#FF232323</color>
+    <color name="tvk_control">#FF2B2B2B</color>
+    <color name="tvk_border">#FF2F2F2F</color>
+    <color name="tvk_fg">#FFE6E6E6</color>
+    <color name="tvk_muted">#FF8C8C8C</color>
+    <color name="tvk_danger">#FFCF6B6B</color>
+    <color name="tvk_warning">#FFC9A34A</color>
+    <color name="tvk_success">#FF6FBF8F</color>
+</resources>

@@ -1,0 +1,105 @@
+# TVKit
+
+TVKit 是一套面向 Amlogic S905L3A（UNT403A，Android 14 GSI，armv7 用户态）的自制系统内置套件：原生 TV 桌面、激活向导、设置、工具箱（应用管理/终端/日志/局域网传输等）、受管 root 和系统级遥控器按键代理。
+
+界面采用自研 `TvUi` 组件库：深色、扁平、无描边，焦点用反色/色块表示。
+
+## 功能
+
+- **桌面**：上 1/3 大号时间日期 + 右上角“设置”，下方 2 行应用（未排满自动居中）；在第二行按下进入“全部应用”；PgDn 为等效快捷键。
+- **全部应用**：实时刷新（监听包变化广播）；不排除首页已显示的应用；隐藏系统应用；底部“系统应用”进入独立的系统应用页。
+- **激活向导**：首启自动流程（欢迎 3 秒 → 准备校准 3 秒 → 自动开始）；遥控器按键校准（基础键 + 扩展键、跳过黄色、菜单键取消/恢复、写入失败不前进）；网络、时间、设备名、调试步骤。
+- **设置**：独立设置页：网络与 Wi-Fi、时间与时区、遥控器与按键（查看/重置映射）、设备名称、显示与画面（测试图）、桌面偏好；系统分组含原生设置入口、重新运行向导、重置激活状态；底部工具箱入口。
+- **工具箱**：系统信息、应用管理（强停/停用/启用/清数据/卸载/应用信息）、调试与 Root（ADB 5555、SELinux、rootd 审计/允许列表）、日志、终端、局域网配置、电源。
+- **局域网配置**：内置端口 8067 的局域网 HTTP 服务器；电视页显示二维码与访问地址；手机/电脑上传 APK 直接安装，或上传文件保存到 `/sdcard/Download`；离开页面自动关闭服务器。
+- **受管 root**：`tvrootd`（app_process 守护进程，abstract socket `tvrootd`，按 UID/包名白名单授权）+ `tvsu` 非 setuid 客户端。
+- **按键代理**：`tvkeyd`（EVIOCGRAB 抓取输入设备 + uinput 虚拟键盘 `tvkey`，配置文件 `/data/system/tvkit/keymap.json`，与 App 协作校准/热重载）。
+- **WebView 更新**：镜像内置 Thorium WebView 159（arm32，系统应用），通过优先级 9999 的覆盖层注册提供者；旧 AOSP WebView 116 保留回退。详见 [docs/WEBVIEW.md](docs/WEBVIEW.md)。
+- **启动素材**：`tools/gen_boot_assets.py` 生成方型开机 Logo 和 1080p 启动动画。
+
+## 目录
+
+```
+tvkit/
+├── app/                         Android 应用源码（包名 com.tvkit.box）
+│   ├── AndroidManifest.xml
+│   ├── java/com/tvkit/box/      各 Activity、RootClient、KeydClient、KeyMapConfig、校准控制器等
+│   ├── java/io/nayuki/qrcodegen/ 第三方二维码生成库（MIT，见 THIRD_PARTY_NOTICES.md）
+│   └── res/                     主题与图标
+├── daemon/rootd/                受管 root 守护进程 Java 源码（编译为 tvkit-root.jar）
+├── native/keyd/tvkeyd.c         按键代理（C，NDK armv7）
+├── native/su/tvsu.c             受管 su 客户端（C）
+├── sysroot/                     打进 system 镜像的文件
+│   └── system/{bin,etc,usr/...}
+├── tools/install_noflash.sh     不刷机安装脚本（adb root：system/data 两种模式）
+├── tools/gen_boot_assets.py     启动 Logo/动画生成脚本
+├── tools/flash_direct.sh        不经打包/解包，直接用裸分区文件 USB 刷写（g12a）
+├── tools/webview/               WebView 提供者覆盖层源码（priority 9999，注册 Thorium WebView）
+├── docs/NOFLASH_INSTALL.md      不刷机安装 TVKit 及工具（adb/Magisk 方案）
+├── build.sh                     构建 APK
+├── build_native.sh              构建 tvkeyd/tvsu/tvkit-root.jar
+├── README.md
+├── LICENSE
+└── THIRD_PARTY_NOTICES.md
+```
+
+## 构建
+
+依赖（路径默认位于仓库上一级工作区，可按实际环境调整脚本路径）：
+
+- JDK 17+（JDK 25 已验证）
+- Android SDK：platform `android-34`，build-tools `34.0.0`（aapt2/zipalign/apksigner）与 `36.0.0` 的 `d8`
+- Android NDK `29.0.14206865`（armv7a clang）
+- 固件打包额外需要 Amlogic 的 `make_ext4fs`、`aml_image_v2_packer` 等工具（不在本仓库内分发）
+
+```bash
+# 1) 编译 native 与 rootd jar
+bash tvkit/build_native.sh
+# 2) 编译 APK（首次会生成 build/tvkit.keystore）
+bash tvkit/build.sh
+```
+
+产物：`tvkit/build/TVKit.apk`、`tvkit/build/native/tvkeyd`、`tvkit/build/native/tvsu`、`tvkit/build/tvkit-root.jar`。
+
+> 开发密钥仅用于测试；正式发布请替换为自己的签名密钥。
+
+### 集成进 system 镜像
+
+将以下文件放入 system 分区对应路径（并确保 fs_config/file_contexts 权限、SELinux 上下文正确）：
+
+- `/system/priv-app/TVKit/TVKit.apk`
+- `/system/bin/tvkeyd`、`/system/bin/tvsu`、`/system/bin/tvrootd`
+- `/system/framework/tvkit-root.jar`
+- `/system/etc/init/tvkit.rc`（需要在 service 上设置 `seclabel u:r:su:s0`，否则 init 在 SELinux 下拒绝启动）
+- `/system/etc/tvkit/keymap.default.json`
+- `/system/etc/permissions/privapp-permissions-tvkit.xml`
+- `/system/usr/keylayout/tvkey.kl`
+
+构建时还需要的 vendor/system 私有底包（Amlogic 原厂固件、Google GMS 等）不随本仓库分发，请自备合法来源。
+
+### 直接刷写（g12a，免打包/解包）
+
+`tvkit/tools/flash_direct.sh` 直接读取裸分区文件（`build14/level1/*.PARTITION`、`DDR.USB`、`_aml_dtb.PARTITION` 等），通过 Amlogic USB 烧录协议加载 DDR/u-boot 并写分区，不生成也不解压完整镜像：
+
+```bash
+./tvkit/tools/flash_direct.sh                # 只写 system（快速迭代）
+./tvkit/tools/flash_direct.sh system logo    # 写指定分区
+./tvkit/tools/flash_direct.sh --all          # 写全部裸分区（不擦除 data）
+./tvkit/tools/flash_direct.sh --all --wipe   # 擦除分区表后写全部（会清空 data）
+```
+
+刷机工具/二进制（`update`、`aml_image_v2_packer` 等）需自备，不在本仓库内。
+
+## 不刷机安装
+
+见 [docs/NOFLASH_INSTALL.md](docs/NOFLASH_INSTALL.md)：支持 `adb root` 写入 `/system`（推荐、恢复出厂仍保留）、纯 `/data` 运行（不改系统）、Magisk/KernelSU 模块等方案，也包含 `tvkit/tools/install_noflash.sh` 脚本用法。
+
+## 许可
+
+本项目源码以 MIT 许可证发布，见 [LICENSE](LICENSE)。第三方组件许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+## 声明
+
+- 本仓库不包含任何 Amlogic 固件镜像、Android GSI 底包、GMS/Google 专有 APK、Android SDK/NDK 二进制或 Amlogic 刷机工具二进制。
+- 与 Google、Amlogic 及其关联公司无任何隶属或背书关系；相关商标归各自权利人所有。
+- 设备上的 rootd 默认将 SELinux 设为 permissive 并启用 ADB 5555（可在“工具箱 → 调试与 Root”关闭）；请仅在可信网络与自有机型上使用。

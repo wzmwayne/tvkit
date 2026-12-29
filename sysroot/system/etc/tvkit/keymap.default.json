@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "passthrough": true,
+  "virtual": "tvkey",
+  "devices": [],
+  "maps": []
+}

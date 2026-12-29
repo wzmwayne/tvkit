@@ -1,0 +1,3 @@
+#!/system/bin/sh
+export CLASSPATH=/system/framework/tvkit-root.jar
+exec /system/bin/app_process /system/bin com.tvkit.rootd.Main "$@"

@@ -1,0 +1,19 @@
+# build outputs
+build/
+*.apk
+*.jar
+*.dex
+*.class
+*.o
+*.so
+*.keystore
+*.jks
+
+# python / tool caches
+__pycache__/
+.pylib/
+
+# logs and temp
+*.log
+tmp/
+.DS_Store

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<permissions>
+    <privapp-permissions package="com.tvkit.box">
+        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
+        <permission name="android.permission.INSTALL_PACKAGES" />
+        <permission name="android.permission.DELETE_PACKAGES" />
+        <permission name="android.permission.REBOOT" />
+        <permission name="android.permission.INJECT_EVENTS" />
+        <permission name="android.permission.READ_LOGS" />
+    </privapp-permissions>
+</permissions>
