@@ -78,8 +78,10 @@
 
 ## 4. 局域网传输（LanServer）
 
-- 端口 `8067`，绑定当前局域网 IPv4；仅页面可见期间运行（`onStart` 启动、`onStop/onDestroy` 停止）。
-- `GET /`：深色上传页面。
-- `POST /install`：`multipart/form-data`（字段 `file`，仅 .apk），校验后通过 rootd 执行 `pm install -r`。
-- `POST /upload`：`multipart/form-data`，保存到 `/sdcard/Download/`（重名自动追加序号）。
-- 单文件上限 512MB；默认无鉴权，仅限可信局域网使用。
+- 端口 `8067`，绑定当前局域网 IPv4；仅页面可见期间运行（`onStart` 启动、`onStop/onDestroy` 停止），进程内单例（重复进入页面不会二次绑定端口）。
+- `GET /`：上传页面（内嵌 `assets/lan.html`，使用 XMLHttpRequest，提交后不跳转页面）。
+- `GET /status`：当前任务快照 JSON `{active,kind,name,phase,done,total,bps}`，便于页面刷新后恢复进度显示。
+- `POST /install`：`multipart/form-data`（字段 `file`，仅 .apk），流式写入临时文件后校验，再通过 rootd 执行 `pm install -r`。
+- `POST /upload`：`multipart/form-data`，流式写入临时文件后保存到 `/sdcard/Download/`（重名自动追加序号）。
+- 请求体边接收边落盘并上报进度（约 200ms 一次），电视端显示当前任务、百分比、已传输/总量与速度；`Accept: application/json` 时响应 JSON，否则回退 HTML 结果页。
+- 单文件上限 1GB；默认无鉴权，仅限可信局域网使用。

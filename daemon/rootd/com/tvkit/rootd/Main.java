@@ -29,6 +29,7 @@ public final class Main {
     private static final int MAX_OUT = 256 * 1024;
     private static final int MAX_FILE = 4 * 1024 * 1024;
     private static final Object LOG_LOCK = new Object();
+    private static final int DEFAULT_EXEC_TIMEOUT = 60;
 
     private static int appUid = -1;
     private static final Set<Integer> allowed = new HashSet<>();
@@ -232,7 +233,19 @@ public final class Main {
             String cwd = unb64(p[1]);
             List<String> argv = new ArrayList<>();
             for (int i = 2; i < p.length; i++) argv.add(unb64(p[i]));
-            String payload = doExec(cwd, argv);
+            String payload = doExec(cwd, argv, DEFAULT_EXEC_TIMEOUT);
+            reply(out, "OK " + b64(payload));
+        } else if ("EXECTO".equals(cmd)) {
+            if (p.length < 4) { reply(out, "ERR args"); return; }
+            int seconds = DEFAULT_EXEC_TIMEOUT;
+            try { seconds = Integer.parseInt(unb64(p[1])); } catch (Exception ignored) {}
+            if (seconds < 1) seconds = 1;
+            if (seconds > 3600) seconds = 3600;
+            String cwd = unb64(p[2]);
+            List<String> argv = new ArrayList<>();
+            for (int i = 3; i < p.length; i++) argv.add(unb64(p[i]));
+            log("exec timeout=" + seconds + " cmd=" + (argv.isEmpty() ? "" : argv.get(argv.size() - 1)));
+            String payload = doExec(cwd, argv, seconds);
             reply(out, "OK " + b64(payload));
         } else if ("READ".equals(cmd)) {
             if (p.length < 2) { reply(out, "ERR args"); return; }
@@ -290,17 +303,35 @@ public final class Main {
         return null;
     }
 
-    private static String doExec(String cwd, List<String> argv) {
+    private static String doExec(String cwd, List<String> argv, int timeoutSec) {
         try {
             ProcessBuilder pb = new ProcessBuilder(argv);
             if (cwd != null && !cwd.isEmpty()) pb.directory(new File(cwd));
             pb.redirectErrorStream(true);
-            Process p = pb.start();
-            String out = readAll(p.getInputStream());
-            boolean finished = p.waitFor(30, TimeUnit.SECONDS);
-            if (!finished) { p.destroyForcibly(); out += "\n(timeout)"; }
+            final Process p = pb.start();
+            final ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            Thread reader = new Thread(() -> {
+                byte[] b = new byte[4096];
+                int n;
+                try {
+                    InputStream is = p.getInputStream();
+                    while ((n = is.read(b)) > 0) {
+                        synchronized (buf) {
+                            if (buf.size() < MAX_OUT) buf.write(b, 0, Math.min(n, MAX_OUT - buf.size()));
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }, "exec-reader");
+            reader.setDaemon(true);
+            reader.start();
+            boolean finished = p.waitFor(timeoutSec, TimeUnit.SECONDS);
+            if (!finished) { p.destroyForcibly(); }
+            reader.join(2000);
+            String out;
+            synchronized (buf) { out = new String(buf.toByteArray(), StandardCharsets.UTF_8); }
+            if (!finished) out += "\n(timeout)";
             int rc = finished ? p.exitValue() : 124;
-            log("exec uid? rc=" + rc + " argv0=" + (argv.isEmpty() ? "" : argv.get(0)));
+            log("exec rc=" + rc + " timeout=" + timeoutSec + " argv0=" + (argv.isEmpty() ? "" : argv.get(0)));
             return "RC=" + rc + "\n" + out;
         } catch (Exception e) {
             return "RC=127\nerror: " + e + "\n";

@@ -59,8 +59,20 @@ public final class RootClient {
         return decodeOk(raw(sb.toString()));
     }
 
+    /** Same as exec(), but lets the daemon use a longer timeout (seconds) for slow commands. */
+    public static String execTimeout(int seconds, String cwd, String... argv) throws IOException {
+        StringBuilder sb = new StringBuilder("EXECTO ");
+        sb.append(b64(String.valueOf(seconds))).append(' ').append(b64(cwd));
+        for (String a : argv) { sb.append(' ').append(b64(a)); }
+        return decodeOk(raw(sb.toString()));
+    }
+
     public static String sh(String cmd) throws IOException {
         return exec("/", "/system/bin/sh", "-c", cmd);
+    }
+
+    public static String shTimeout(int seconds, String cmd) throws IOException {
+        return execTimeout(seconds, "/", "/system/bin/sh", "-c", cmd);
     }
 
     public static String read(String path) throws IOException {

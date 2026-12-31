@@ -2,6 +2,7 @@ package com.tvkit.box;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.graphics.Rect;
 import android.net.LocalSocket;
 import android.os.Handler;
 import android.os.Looper;
@@ -9,7 +10,9 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -127,6 +130,7 @@ public class KeyCalibrationController {
             body.addView(TvUi.space(host, 14));
             addMappingTools();
         }
+        scrollToTop();
     }
 
     private void renderCompleted() {
@@ -140,6 +144,7 @@ public class KeyCalibrationController {
             body.addView(TvUi.space(host, 14));
             addMappingTools();
         }
+        scrollToTop();
     }
 
     private void addMappingTools() {
@@ -284,7 +289,9 @@ public class KeyCalibrationController {
         for (int i = 0; i < all.length; i++) {
             TextView c = calCells.get(all[i]);
             if (c == null) continue;
+            String lbl = labelFor(all[i]);
             if (all[i].equals(current)) {
+                c.setText("▶ " + lbl);
                 c.setBackgroundColor(TvUi.FG);
                 c.setTextColor(TvUi.BG);
             } else if (calDone.contains(all[i])) {
@@ -297,7 +304,49 @@ public class KeyCalibrationController {
                 c.setBackgroundColor(TvUi.SUBTLE);
                 c.setTextColor(TvUi.MUTED);
             }
+            if (!all[i].equals(current) && !lbl.contentEquals(c.getText())) c.setText(lbl);
         }
+        scrollToKey(current);
+    }
+
+    /** Keeps the key being calibrated visible: the grid can be taller than the screen. */
+    private void scrollToKey(final String key) {
+        final ScrollView sc = findScroll();
+        final TextView target = calCells.get(key);
+        if (sc == null || target == null) return;
+        sc.post(() -> {
+            if (host.isFinishing() || target.getParent() == null) return;
+            int height = sc.getHeight();
+            if (height <= 0) return;
+            Rect r = new Rect();
+            target.getDrawingRect(r);
+            try { sc.offsetDescendantRectToMyCoords(target, r); } catch (Exception e) { return; }
+            int margin = TvUi.dp(host, 28);
+            int top = sc.getScrollY();
+            int want = top;
+            if (r.top < top + margin) want = r.top - margin;
+            else if (r.bottom > top + height - margin) want = r.bottom - height + margin;
+            if (want == top) return;
+            int max = Math.max(0, body.getHeight() - height);
+            if (want < 0) want = 0;
+            if (want > max) want = max;
+            sc.smoothScrollTo(0, want);
+        });
+    }
+
+    private void scrollToTop() {
+        final ScrollView sc = findScroll();
+        if (sc == null) return;
+        sc.post(() -> { if (!host.isFinishing()) sc.smoothScrollTo(0, 0); });
+    }
+
+    private ScrollView findScroll() {
+        ViewParent p = body == null ? null : body.getParent();
+        while (p != null) {
+            if (p instanceof ScrollView) return (ScrollView) p;
+            p = p.getParent();
+        }
+        return null;
     }
 
     private View buildCellRows(String[] keys, boolean include) {

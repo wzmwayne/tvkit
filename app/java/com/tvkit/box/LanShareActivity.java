@@ -8,6 +8,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.ImageView;
@@ -31,6 +32,8 @@ public class LanShareActivity extends Activity {
     public static final int PORT = 8067;
     private LanServer server;
     private TextView statusView, urlView, recentView;
+    private TextView taskTitle, taskMeta;
+    private View taskFill, taskRest;
     private ImageView qrView;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final List<String> recent = new ArrayList<>();
@@ -42,7 +45,7 @@ public class LanShareActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         TvPage page = new TvPage(this, "局域网配置");
         setContentView(page.root);
-        page.body.addView(TvUi.text(this, "在手机/电脑浏览器扫码或打开地址，上传 APK 安装或发送文件到 Download。离开本页后服务器自动关闭。", TvUi.MUTED, 14));
+        page.body.addView(TvUi.text(this, "在手机/电脑浏览器扫码或打开地址，上传 APK 安装或发送文件到 Download。上传时这里会显示进度与速度，离开本页后服务器自动关闭。", TvUi.MUTED, 14));
         page.body.addView(TvUi.space(this, 14));
 
         LinearLayout row = new LinearLayout(this);
@@ -83,6 +86,34 @@ public class LanShareActivity extends Activity {
         recentView = TvUi.text(this, "（暂无）", TvUi.FG, 13);
         info.addView(recentView);
 
+        // ---- current task / progress (kept above the QR block so the meta line stays visible) ----
+        page.body.addView(TvUi.text(this, "当前任务", TvUi.MUTED, 13));
+        page.body.addView(TvUi.space(this, 6));
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundColor(TvUi.SURFACE);
+        card.setPadding(TvUi.dp(this, 16), TvUi.dp(this, 12), TvUi.dp(this, 16), TvUi.dp(this, 12));
+
+        taskTitle = TvUi.text(this, "空闲：等待手机上传", TvUi.FG, 17);
+        card.addView(taskTitle);
+        card.addView(TvUi.space(this, 10));
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackgroundColor(TvUi.SUBTLE);
+        taskFill = new View(this);
+        taskFill.setBackgroundColor(TvUi.FG);
+        taskRest = new View(this);
+        taskRest.setBackgroundColor(TvUi.CONTROL);
+        bar.addView(taskFill, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.001f));
+        bar.addView(taskRest, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1000f));
+        card.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, TvUi.dp(this, 12)));
+        card.addView(TvUi.space(this, 8));
+
+        taskMeta = TvUi.text(this, "", TvUi.MUTED, 13);
+        card.addView(taskMeta);
+        page.body.addView(card);
+        page.body.addView(TvUi.space(this, 16));
         page.body.addView(row);
     }
 
@@ -101,8 +132,23 @@ public class LanShareActivity extends Activity {
         }
         final String url = "http://" + ip + ":" + PORT + "/";
         try {
-            server = new LanServer(getApplicationContext(), ip, PORT, (kind, name, ok, msg) -> ui.post(() -> addRecent(kind, name, ok, msg)));
-            server.start();
+            server = LanServer.acquire(getApplicationContext(), ip, PORT, new LanServer.Listener() {
+                @Override public void onEvent(String kind, String name, boolean success, String message) {
+                    ui.post(() -> {
+                        addRecent(kind, name, success, message);
+                        finishTaskView(name, success, message);
+                    });
+                }
+                @Override public void onTaskStart(String kind, String name, long total) {
+                    ui.post(() -> startTaskView(kind, name, total));
+                }
+                @Override public void onProgress(String kind, String name, long done, long total, long bps) {
+                    ui.post(() -> updateTaskView(done, total, bps));
+                }
+                @Override public void onTaskPhase(String kind, String name, String phase) {
+                    ui.post(() -> taskTitle.setText(label(kind) + " " + name + " · " + phase));
+                }
+            });
             statusView.setText("服务运行中（端口 " + PORT + "）");
             urlView.setText(url);
             try { qrView.setImageBitmap(QrBitmap.encode(url, 560)); } catch (Exception e) { qrView.setImageDrawable(null); }
@@ -116,15 +162,64 @@ public class LanShareActivity extends Activity {
 
     private void stopServer() {
         if (server != null) {
-            server.stop();
+            LanServer.release(server);
             server = null;
         }
         if (statusView != null && !isFinishing()) statusView.setText("服务已停止");
     }
 
+    private static String label(String kind) {
+        return "app".equals(kind) ? "[应用]" : "[文件]";
+    }
+
+    private void startTaskView(String kind, String name, long total) {
+        if (isFinishing()) return;
+        taskTitle.setTextColor(TvUi.FG);
+        taskTitle.setText(label(kind) + " " + name + " · 接收中");
+        taskMeta.setText("0.0% · 0 B / " + fmt(total));
+        setProgress(0);
+    }
+
+    private void updateTaskView(long done, long total, long bps) {
+        if (isFinishing()) return;
+        double frac = total > 0 ? Math.min(1.0, (double) done / (double) total) : 0;
+        setProgress(frac);
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format(Locale.US, "%.1f%%", frac * 100));
+        sb.append(" · ").append(fmt(done)).append(" / ").append(fmt(total));
+        if (bps > 0) sb.append(" · ").append(fmt(bps)).append("/s");
+        taskMeta.setText(sb.toString());
+    }
+
+    private void finishTaskView(String name, boolean ok, String message) {
+        if (isFinishing()) return;
+        setProgress(1);
+        taskTitle.setText(ok ? "已完成：" + name : "失败：" + name);
+        taskMeta.setText(UiUtil.abbreviate(message, 120));
+        taskTitle.setTextColor(ok ? TvUi.SUCCESS : TvUi.DANGER);
+    }
+
+    private void setProgress(double frac) {
+        if (taskFill == null || taskRest == null) return;
+        float w = (float) Math.max(0.001, Math.min(1.0, frac) * 1000);
+        LinearLayout.LayoutParams lp1 = (LinearLayout.LayoutParams) taskFill.getLayoutParams();
+        if (lp1.weight != w) { lp1.weight = w; taskFill.setLayoutParams(lp1); }
+        LinearLayout.LayoutParams lp2 = (LinearLayout.LayoutParams) taskRest.getLayoutParams();
+        float w2 = Math.max(0.001f, 1000f - w);
+        if (lp2.weight != w2) { lp2.weight = w2; taskRest.setLayoutParams(lp2); }
+    }
+
+    private static String fmt(long n) {
+        if (n < 0) return "-";
+        if (n < 1024) return n + " B";
+        if (n < 1048576) return String.format(Locale.US, "%.1f KB", n / 1024.0);
+        if (n < 1073741824L) return String.format(Locale.US, "%.1f MB", n / 1048576.0);
+        return String.format(Locale.US, "%.2f GB", n / 1073741824.0);
+    }
+
     private void addRecent(String kind, String name, boolean ok, String msg) {
         if (isFinishing()) return;
-        String line = timeFmt.format(new Date()) + "  " + (kind.equals("app") ? "[应用] " : "[文件] ") + name + " → " + (ok ? "成功" : "失败") + (ok ? "" : "：" + UiUtil.abbreviate(msg, 80));
+        String line = timeFmt.format(new Date()) + "  " + label(kind) + " " + name + " → " + (ok ? "成功" : "失败") + (ok ? "" : "：" + UiUtil.abbreviate(msg, 80));
         recent.add(0, line);
         while (recent.size() > 8) recent.remove(recent.size() - 1);
         StringBuilder sb = new StringBuilder();

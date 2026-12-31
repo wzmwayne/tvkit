@@ -12,7 +12,8 @@ OUT="$ROOT/build"
 mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex"
 
 "$BT/aapt2" compile --dir "$APP/res" -o "$OUT/res.zip"
-"$BT/aapt2" link -o "$OUT/base.apk" -I "$AJ" --manifest "$APP/AndroidManifest.xml" --java "$OUT/gen" "$OUT/res.zip" --min-sdk-version 29 --target-sdk-version 34 --version-code 1 --version-name 1.0
+mkdir -p "$APP/assets"
+"$BT/aapt2" link -o "$OUT/base.apk" -I "$AJ" --manifest "$APP/AndroidManifest.xml" --java "$OUT/gen" -A "$APP/assets" "$OUT/res.zip" --min-sdk-version 29 --target-sdk-version 34 --version-code 1 --version-name 1.0
 rm -rf "$OUT/classes" "$OUT/dex"; mkdir -p "$OUT/classes" "$OUT/dex"
 find "$APP/java" "$OUT/gen" -name "*.java" > "$OUT/sources.txt"
 if ! javac -source 11 -target 11 -encoding UTF-8 -classpath "$AJ" -d "$OUT/classes" @"$OUT/sources.txt" > "$OUT/javac.log" 2>&1; then

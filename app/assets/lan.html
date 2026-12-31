@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TVKit 局域网传输</title>
+<style>
+:root{--bg:#0e0e0e;--surface:#181818;--subtle:#232323;--control:#2b2b2b;--fg:#e6e6e6;--muted:#8c8c8c;--ok:#6fbf8f;--err:#cf6b6b}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:760px;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,'Segoe UI','Noto Sans SC',sans-serif;padding:20px}
+h1{font-size:22px;font-weight:600;margin:0 0 10px}
+.hint{color:var(--muted);font-size:13px;line-height:1.6;margin:0 0 16px}
+.card{background:var(--surface);padding:16px;margin:0 0 14px}
+h2{font-size:15px;font-weight:500;margin:0 0 12px}
+input[type=file]{display:block;width:100%;background:var(--subtle);color:var(--fg);padding:12px;margin:0 0 12px;border:0;font-size:14px}
+button{display:block;width:100%;background:var(--control);color:var(--fg);border:0;padding:13px 16px;font-size:15px;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+button:not(:disabled):active{background:var(--fg);color:var(--bg)}
+.prog{margin-top:14px}
+.bar{position:relative;height:10px;background:var(--subtle);overflow:hidden}
+.bar>i{display:block;height:100%;width:0;background:var(--fg);transition:width .12s linear}
+.meta{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:12px;margin-top:6px;font-variant-numeric:tabular-nums}
+.res{margin-top:12px;font-size:13px;line-height:1.5;word-break:break-all}
+.res.ok{color:var(--ok)}.res.err{color:var(--err)}
+.foot{color:var(--muted);font-size:12px;line-height:1.7;margin-top:18px}
+</style>
+</head>
+<body>
+<h1>TVKit 局域网传输</h1>
+<p class="hint">与电视处于同一局域网时可用：上传 APK 直接安装，或发送文件保存到设备的 Download 目录。上传过程中本页显示进度与速度，电视上会同步显示当前任务。</p>
+
+<div class="card">
+  <h2>安装应用（APK）</h2>
+  <input type="file" id="apkFile" accept=".apk,application/vnd.android.package-archive">
+  <button id="apkBtn" type="button" data-kind="apk">上传并安装</button>
+  <div class="prog" id="apkProg" hidden>
+    <div class="bar"><i id="apkBar"></i></div>
+    <div class="meta"><span id="apkInfo">准备中…</span><span id="apkSpeed"></span></div>
+  </div>
+  <div class="res" id="apkRes"></div>
+</div>
+
+<div class="card">
+  <h2>发送文件到 Download</h2>
+  <input type="file" id="fileFile">
+  <button id="fileBtn" type="button" data-kind="file">上传到设备</button>
+  <div class="prog" id="fileProg" hidden>
+    <div class="bar"><i id="fileBar"></i></div>
+    <div class="meta"><span id="fileInfo">准备中…</span><span id="fileSpeed"></span></div>
+  </div>
+  <div class="res" id="fileRes"></div>
+</div>
+
+<p class="foot">大文件上传时请保持屏幕常亮并停留在本页；上传完成后电视会显示结果。若中途断开，重新上传即可（不会影响已安装的应用）。</p>
+
+<script>
+(function () {
+  function fmt(n) {
+    if (!isFinite(n) || n < 0) return '-';
+    if (n < 1024) return n.toFixed(0) + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+    if (n < 1073741824) return (n / 1048576).toFixed(1) + ' MB';
+    return (n / 1073741824).toFixed(2) + ' GB';
+  }
+  function el(id) { return document.getElementById(id); }
+  function setRes(kind, ok, text) {
+    var r = el(kind + 'Res');
+    r.className = 'res ' + (ok ? 'ok' : 'err');
+    r.textContent = text || '';
+  }
+  function setBusy(kind, busy) {
+    el(kind + 'Btn').disabled = busy;
+    el(kind + 'File').disabled = busy;
+  }
+  function upload(kind) {
+    var input = el(kind + 'File');
+    var f = input.files && input.files[0];
+    if (!f) { setRes(kind, false, '请先选择文件'); return; }
+    var url = kind === 'apk' ? '/install' : '/upload';
+    var prog = el(kind + 'Prog'), bar = el(kind + 'Bar');
+    var info = el(kind + 'Info'), speed = el(kind + 'Speed');
+    prog.hidden = false;
+    bar.style.width = '0%';
+    info.textContent = '准备中…';
+    speed.textContent = '';
+    setRes(kind, true, '');
+    setBusy(kind, true);
+
+    var fd = new FormData();
+    fd.append('file', f, f.name);
+    var xhr = new XMLHttpRequest();
+    var lastB = 0, lastT = Date.now();
+    var uploadDone = false;
+
+    xhr.upload.onprogress = function (e) {
+      if (!e.lengthComputable) return;
+      var pct = e.total > 0 ? (e.loaded / e.total) * 100 : 0;
+      bar.style.width = pct.toFixed(1) + '%';
+      info.textContent = pct.toFixed(1) + '% · ' + fmt(e.loaded) + ' / ' + fmt(e.total);
+      var now = Date.now();
+      if (now - lastT >= 400) {
+        var bps = (e.loaded - lastB) * 1000 / (now - lastT);
+        speed.textContent = fmt(bps) + '/s';
+        lastB = e.loaded; lastT = now;
+      }
+      if (e.loaded >= e.total && !uploadDone) {
+        uploadDone = true;
+        info.textContent = '上传完成，设备处理中…';
+        bar.style.width = '100%';
+        speed.textContent = '';
+      }
+    };
+
+    function done() {
+      setBusy(kind, false);
+    }
+
+    xhr.onload = function () {
+      var j = null;
+      try { j = JSON.parse(xhr.responseText); } catch (err) { j = null; }
+      if (j) {
+        var text = (j.title ? j.title : '') + (j.file ? '：' + j.file : '') + (j.message ? ' — ' + j.message : '');
+        setRes(kind, !!j.ok, text);
+        info.textContent = j.ok ? '完成' : '失败';
+      } else {
+        setRes(kind, xhr.status >= 200 && xhr.status < 300,
+          'HTTP ' + xhr.status + (xhr.responseText ? ' ' + xhr.responseText.slice(0, 180) : ''));
+        info.textContent = '失败';
+      }
+      speed.textContent = '';
+      done();
+    };
+    xhr.onerror = function () {
+      setRes(kind, false, '网络错误或连接中断，请重试');
+      info.textContent = '已中断';
+      speed.textContent = '';
+      done();
+    };
+    xhr.onabort = function () {
+      setRes(kind, false, '已取消');
+      info.textContent = '已取消';
+      speed.textContent = '';
+      done();
+    };
+
+    xhr.open('POST', url, true);
+    xhr.setRequestHeader('Accept', 'application/json');
+    xhr.send(fd);
+  }
+
+  document.querySelectorAll('button[data-kind]').forEach(function (b) {
+    b.addEventListener('click', function () { upload(b.getAttribute('data-kind')); });
+  });
+})();
+</script>
+</body>
+</html>
