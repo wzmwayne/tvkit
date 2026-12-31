@@ -25,10 +25,44 @@ grep -v "^warning:" "$OUT/javac.log" || true
 "$D8" --lib "$AJ" --min-api 29 --output "$OUT/dex" $(find "$OUT/classes" -name "*.class")
 ( cd "$OUT/dex" && zip -q -j ../base.apk classes.dex >/dev/null )
 "$BT/zipalign" -f 4 "$OUT/base.apk" "$OUT/aligned.apk"
+# ---- signing -------------------------------------------------------------
+# The keystore password is never stored in this script. Resolution order:
+#   1) TVKIT_KS_PASS in the environment   (e.g. export TVKIT_KS_PASS=... )
+#   2) ~/.config/tvkit/ks.pass           (first line, chmod 600 recommended)
+#   3) pass show tvkit/keystore          (password-store if installed)
+#   4) interactive prompt (read -s, once per build)
 KS="$OUT/tvkit.keystore"
+ALIAS="tvkit"
+TVKIT_KS_PASS=""
+resolve_ks_pass() {
+  if [ -n "$TVKIT_KS_PASS" ]; then export TVKIT_KS_PASS; return 0; fi
+  local f="$HOME/.config/tvkit/ks.pass"
+  if [ -f "$f" ]; then
+    TVKIT_KS_PASS="$(head -n1 "$f")"
+    export TVKIT_KS_PASS
+    return 0
+  fi
+  if command -v pass >/dev/null 2>&1; then
+    local v
+    if v="$(pass show tvkit/keystore 2>/dev/null | head -n1)" && [ -n "$v" ]; then
+      TVKIT_KS_PASS="$v"
+      export TVKIT_KS_PASS
+      return 0
+    fi
+  fi
+  printf "TVKit keystore password: "
+  read -rs TVKIT_KS_PASS
+  echo
+  export TVKIT_KS_PASS
+}
 if [ ! -f "$KS" ]; then
-  keytool -genkeypair -keystore "$KS" -alias tvkit -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=TVKit, O=TVKit, C=CN" >/dev/null 2>&1
+  echo "== creating new keystore (you will be asked for a password) =="
+  mkdir -p "$(dirname "$KS")"
+  keytool -genkeypair -keystore "$KS" -alias "$ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=TVKit, O=TVKit, C=CN"
+  chmod 600 "$KS"
 fi
-"$BT/apksigner" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android --ks-key-alias tvkit --out "$OUT/TVKit.apk" "$OUT/aligned.apk"
+resolve_ks_pass
+"$BT/apksigner" sign --ks "$KS" --ks-pass env:TVKIT_KS_PASS --ks-key-alias "$ALIAS" --out "$OUT/TVKit.apk" "$OUT/aligned.apk"
 "$BT/apksigner" verify "$OUT/TVKit.apk"
+unset TVKIT_KS_PASS
 echo "OK: $OUT/TVKit.apk ($(stat -c %s "$OUT/TVKit.apk") bytes)"

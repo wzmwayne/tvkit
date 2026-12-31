@@ -13,5 +13,11 @@ mkdir -p "$OUT"
 "$BT/aapt2" compile --dir "$ROOT/res" -o "$OUT/res.zip"
 "$BT/aapt2" link -o "$OUT/overlay.apk" -I "$AJ" --manifest "$ROOT/AndroidManifest.xml" "$OUT/res.zip" --min-sdk-version 29 --target-sdk-version 34
 "$BT/zipalign" -f 4 "$OUT/overlay.apk" "$OUT/aligned.apk"
-"$BT/apksigner" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android --ks-key-alias tvkit --out "$OUT/treble-overlay-tvkit-thorium.apk" "$OUT/aligned.apk"
+if [ -z "$TVKIT_KS_PASS" ]; then
+  printf "keystore password: "
+  read -rs TVKIT_KS_PASS
+  echo
+  export TVKIT_KS_PASS
+fi
+"$BT/apksigner" sign --ks "$KS" --ks-pass env:TVKIT_KS_PASS --ks-key-alias tvkit --out "$OUT/treble-overlay-tvkit-thorium.apk" "$OUT/aligned.apk"
 echo "OK: $OUT/treble-overlay-tvkit-thorium.apk"

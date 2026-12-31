@@ -55,16 +55,61 @@ tvkit/
 - Android NDK `29.0.14206865`（armv7a clang）
 - 固件打包额外需要 Amlogic 的 `make_ext4fs`、`aml_image_v2_packer` 等工具（不在本仓库内分发）
 
+### 用 make 构建（推荐）
+
 ```bash
-# 1) 编译 native 与 rootd jar
-bash tvkit/build_native.sh
-# 2) 编译 APK（首次会生成 build/tvkit.keystore）
-bash tvkit/build.sh
+cd tvkit
+make              # = make all：native + apk
+make apk          # 只构建 APK
+make native       # 只构建 tvkeyd / tvsu / tvkit-root.jar
+make check        # apksigner 校验已构建的 APK
+make fingerprint  # 打印签名证书 SHA-256（确认是同一把钥匙）
+make help         # 全部目标
 ```
+
+口令不会被写进脚本或命令行，按以下优先级解析：
+
+1. 环境变量 `TVKIT_KS_PASS`（`export TVKIT_KS_PASS=...`，命令前加空格可不进 shell 历史）
+2. `make apk KS_PASS_FILE=~/.config/tvkit/ks.pass`（读取文件第一行）
+3. `~/.config/tvkit/ks.pass`（`chmod 600`）
+4. `pass show tvkit/keystore`（装了 password-store 时自动读取第一行）
+5. 以上都没有：构建时交互提示一次（`read -s`，不回显）
+
+其它目标：
+
+| 目标 | 作用 |
+|---|---|
+| `make boot-assets` | 生成开机 logo 与启动动画（需 ImageMagick） |
+| `make keylayout` | 由目标镜像的 `Generic.kl` 生成无重复键码的 `tvkey.kl` |
+| `make webview-overlay` | 构建 WebView 提供者覆盖层 |
+| `make sync-system` | 把产物同步进 `BUILD14` 系统树 |
+| `make image-system` | 重新生成 `system.PARTITION` |
+| `make image` | 同步 + 系统分区 + 打包完整镜像 |
+| `make install` / `make install-data` | adb 安装到 `/system` 或 `/data` |
+| `make flash-system` / `make flash-all` | USB 烧录模式直刷 |
+| `make dist` | 生成源码压缩包 |
+| `make env` | 打印当前路径与口令来源状态（不显示口令） |
+
+可用变量覆盖路径：`SDK=`、`BUILD14=`、`MAKE_EXT4FS=`、`PACKER=`、`SYSTEM_SIZE=`、`IMAGE_NAME=`、`SERIAL=`、`GENERIC_KL=`。示例：
+
+```bash
+make image BUILD14=/data/build14 PACKER=/opt/aml/aml_image_v2_packer_new
+make install SERIAL=192.168.0.108:5555
+```
+
+不使用 make 时仍可直接调用脚本：`bash build_native.sh`、`bash build.sh`。
 
 产物：`tvkit/build/TVKit.apk`、`tvkit/build/native/tvkeyd`、`tvkit/build/native/tvsu`、`tvkit/build/tvkit-root.jar`。
 
-> 开发密钥仅用于测试；正式发布请替换为自己的签名密钥。
+> 签名密钥（`build/tvkit.keystore`，PKCS12）不要提交到仓库；`make clean` 不会删除它，`make distclean FORCE=1` 才会。
+
+### 修改签名口令
+
+```bash
+bash tools/rekey_keystore.sh build/tvkit.keystore tvkit
+```
+
+交互输入旧口令与新口令；脚本会校验证书指纹不变、并用新口令签一个测试包，全部通过才替换文件，同时粉碎旧口令副本。
 
 ### 集成进 system 镜像
 

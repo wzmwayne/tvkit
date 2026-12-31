@@ -6,7 +6,6 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
@@ -28,14 +27,21 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class SystemAppsActivity extends Activity {
+    private static final int COLS = 6;
+
     private LinearLayout grid;
+    private TextView hintView;
     private final ExecutorService pool = Executors.newFixedThreadPool(3);
     private final List<AppEntry> apps = new ArrayList<>();
+    private AppEntry focusedApp;
+    private final java.util.Map<String, View> tileViews = new java.util.HashMap<>();
+    private final java.util.Map<String, TextView> labelViews = new java.util.HashMap<>();
+    private final java.util.Map<String, AppEntry> appByKey = new java.util.HashMap<>();
+    private String keepFocusKey;
+    private boolean suppressClick;
     private boolean receiverRegistered = false;
     private final BroadcastReceiver pkgReceiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) {
-            load();
-        }
+        @Override public void onReceive(Context context, Intent intent) { load(); }
     };
 
     @Override protected void onCreate(Bundle b) {
@@ -70,10 +76,43 @@ public class SystemAppsActivity extends Activity {
 
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_PAGE_UP || keyCode == KeyEvent.KEYCODE_BACK) { finish(); return true; }
+        if (keyCode == KeyEvent.KEYCODE_MENU) { openMenu(); return true; }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
+                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            event.startTracking();
+            return super.onKeyDown(keyCode, event);
+        }
         return super.onKeyDown(keyCode, event);
     }
 
+    @Override public boolean onKeyLongPress(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
+                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            suppressClick = true;
+            openMenu();
+            return true;
+        }
+        return super.onKeyLongPress(keyCode, event);
+    }
+
     @Override public void onBackPressed() { finish(); }
+
+    /** Updates only the pin marker of one tile, so focus is not stolen by a full reload. */
+    private void refreshMarker(String key) {
+        AppEntry app = appByKey.get(key);
+        TextView label = labelViews.get(key);
+        if (app == null || label == null) return;
+        boolean pinned = HomePrefs.isPinned(this, app.pkg, app.cls);
+        label.setText((pinned ? "\u25CF " : "") + app.label);
+    }
+
+    private void openMenu() {
+        if (focusedApp == null) return;
+        final AppEntry app = focusedApp;
+        final String key = HomePrefs.key(app.pkg, app.cls);
+        keepFocusKey = key;
+        AppActions.show(this, app.pkg, app.cls, app.label, () -> refreshMarker(key));
+    }
 
     private View build() {
         LinearLayout root = new LinearLayout(this);
@@ -90,7 +129,9 @@ public class SystemAppsActivity extends Activity {
         scroll.addView(grid);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         root.addView(TvUi.space(this, 10));
-        root.addView(TvUi.text(this, "按翻页上键或返回键返回全部应用", TvUi.MUTED, 13));
+        hintView = TvUi.text(this, "长按 OK 或按菜单键：顶置 / 应用信息 · 按翻页上键或返回键返回全部应用", TvUi.MUTED, 13);
+        hintView.setVisibility(HomePrefs.hintsEnabled(this) ? View.VISIBLE : View.GONE);
+        root.addView(hintView);
         return root;
     }
 
@@ -107,11 +148,14 @@ public class SystemAppsActivity extends Activity {
 
     private void renderAll() {
         grid.removeAllViews();
+        tileViews.clear();
+        labelViews.clear();
+        appByKey.clear();
+        focusedApp = null;
+        View first = null;
         if (apps.isEmpty()) {
             grid.addView(TvUi.text(this, "暂无可显示的应用", TvUi.MUTED, 14));
         }
-        final int COLS = 6;
-        View first = null;
         for (int i = 0; i < apps.size(); i += COLS) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -128,16 +172,21 @@ public class SystemAppsActivity extends Activity {
             }
             grid.addView(row);
         }
-
-        if (first != null) first.requestFocus();
+        final View keepView = keepFocusKey == null ? null : tileViews.get(keepFocusKey);
+        final View firstView = first;
+        grid.post(() -> {
+            if (keepView != null && keepView.getParent() != null) keepView.requestFocus();
+            else if (firstView != null && firstView.getParent() != null) firstView.requestFocus();
+        });
     }
 
     private View buildTile(final AppEntry app) {
+        final boolean pinned = HomePrefs.isPinned(this, app.pkg, app.cls);
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER_HORIZONTAL);
         tile.setPadding(TvUi.dp(this, 8), TvUi.dp(this, 16), TvUi.dp(this, 8), TvUi.dp(this, 12));
-        TvUi.tile(tile, this);
+        TvUi.tileWhite(tile, this);
 
         ImageView icon = new ImageView(this);
         icon.setLayoutParams(new LinearLayout.LayoutParams(TvUi.dp(this, 64), TvUi.dp(this, 64)));
@@ -145,11 +194,15 @@ public class SystemAppsActivity extends Activity {
         tile.addView(icon);
         tile.addView(TvUi.space(this, 10));
 
-        TextView label = TvUi.text(this, app.label, TvUi.FG, 14);
+        final TextView label = TvUi.text(this, (pinned ? "\u25CF " : "") + app.label, TvUi.FG, 14);
         label.setGravity(Gravity.CENTER_HORIZONTAL);
         label.setMaxLines(1);
         label.setEllipsize(TextUtils.TruncateAt.END);
         tile.addView(label, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        tile.setOnFocusChangeListener((v, hasFocus) -> {
+            label.setTextColor(hasFocus ? TvUi.BG : TvUi.FG);
+            if (hasFocus) focusedApp = app;
+        });
 
         pool.execute(() -> {
             try {
@@ -159,12 +212,17 @@ public class SystemAppsActivity extends Activity {
         });
 
         tile.setOnClickListener(v -> {
+            if (suppressClick) { suppressClick = false; return; }
             Intent li = new Intent(Intent.ACTION_MAIN);
             li.addCategory(Intent.CATEGORY_LAUNCHER);
             li.setComponent(new ComponentName(app.pkg, app.cls));
             li.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
             try { startActivity(li); } catch (Exception ignored) {}
         });
+        tile.setOnLongClickListener(v -> { suppressClick = true; focusedApp = app; openMenu(); return true; });
+        tileViews.put(HomePrefs.key(app.pkg, app.cls), tile);
+        labelViews.put(HomePrefs.key(app.pkg, app.cls), label);
+        appByKey.put(HomePrefs.key(app.pkg, app.cls), app);
         return tile;
     }
 }

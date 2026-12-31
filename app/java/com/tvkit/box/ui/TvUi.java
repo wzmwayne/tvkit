@@ -85,6 +85,18 @@ public final class TvUi {
         v.setClickable(true);
     }
 
+    /** Tile variant whose focused state is a solid white block (matches the "设置" button). */
+    public static void tileWhite(View v, Context c) {
+        v.setBackground(bg(SURFACE, FG));
+        v.setFocusable(true);
+        v.setClickable(true);
+    }
+
+    /** Text colours for tiles using {@link #tileWhite}: light normally, dark while focused. */
+    public static ColorStateList tileLabelColors() {
+        return fgColors(FG, BG);
+    }
+
     public static EditText input(Context c, String hint) {
         EditText e = new EditText(c);
         e.setHint(hint);
