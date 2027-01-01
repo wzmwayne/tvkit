@@ -3,12 +3,12 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 W="$(dirname "$ROOT")"
-SDK="$W/androidsdk"
-NDK="$SDK/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin"
+SDK="${SDK:-$W/androidsdk}"
+NDK="${NDK:-$SDK/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin}"
 CC="$NDK/armv7a-linux-androideabi29-clang"
 AJ="$SDK/platforms/android-34/android.jar"
-BT="$SDK/build-tools/34.0.0"
-D8="$SDK/build-tools/36.0.0/d8"
+BT="${BT:-$SDK/build-tools/34.0.0}"
+D8="${D8:-$SDK/build-tools/36.0.0/d8}"
 OUT="$ROOT/build"
 mkdir -p "$OUT/native" "$OUT/rootd/classes" "$OUT/rootd/dex"
 

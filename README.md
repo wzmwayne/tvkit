@@ -6,10 +6,10 @@ TVKit 是一套面向 Amlogic S905L3A（UNT403A，Android 14 GSI，armv7 用户�
 
 ## 功能
 
-- **桌面**：上 1/3 大号时间日期 + 右上角“设置”，下方 2 行应用（未排满自动居中）；在第二行按下进入“全部应用”；PgDn 为等效快捷键。
-- **全部应用**：实时刷新（监听包变化广播）；不排除首页已显示的应用；隐藏系统应用；底部“系统应用”进入独立的系统应用页。
+- **桌面**：上 1/3 大号时间日期 + 右上角“设置”，下方显示已置顶应用；≤6 个为单行居中，>6 个分两行居中（奇数时第一行多一个）；长按 OK/菜单取消置顶；在最后一行按下进入“全部应用”，PgDn 为等效快捷键。
+- **全部应用**：实时刷新（监听包变化广播）；不排除首页已显示的应用；隐藏系统应用；长按 OK/菜单打开应用操作菜单（置顶/取消置顶/应用信息/强行停止/清除数据/卸载）；底部“系统应用”进入独立的系统应用页。焦点为白色反色，置顶项有标记。
 - **激活向导**：首启自动流程（欢迎 3 秒 → 准备校准 3 秒 → 自动开始）；遥控器按键校准（基础键 + 扩展键、跳过黄色、菜单键取消/恢复、写入失败不前进）；网络、时间、设备名、调试步骤。
-- **设置**：独立设置页：网络与 Wi-Fi、时间与时区、遥控器与按键（查看/重置映射）、设备名称、显示与画面（测试图）、桌面偏好；系统分组含原生设置入口、重新运行向导、重置激活状态；底部工具箱入口。
+- **设置**：独立设置页：网络与 Wi-Fi、时间与时区、遥控器与按键（查看/重置映射）、设备名称、显示与画面（测试图）、桌面偏好（含“显示操作提示”开关）；系统分组含原生设置入口、重新运行向导、重置激活状态；底部工具箱入口。
 - **工具箱**：系统信息、应用管理（强停/停用/启用/清数据/卸载/应用信息）、调试与 Root（ADB 5555、SELinux、rootd 审计/允许列表）、日志、终端、局域网配置、电源。
 - **局域网配置**：内置端口 8067 的局域网 HTTP 服务器；电视页显示二维码与访问地址；手机/电脑上传 APK 直接安装，或上传文件保存到 `/sdcard/Download`；离开页面自动关闭服务器。
 - **受管 root**：`tvrootd`（app_process 守护进程，abstract socket `tvrootd`，按 UID/包名白名单授权）+ `tvsu` 非 setuid 客户端。
@@ -153,6 +153,15 @@ bash tools/rekey_keystore.sh build/tvkit.keystore tvkit
 ## Root 与 su（建议）
 
 TVKit 自带受管 root：`tvrootd` 守护进程 + `tvsu` 客户端（非 setuid，通过 abstract socket `tvrootd` 按白名单授权并审计）。**建议用本项目的 `tvsu` 替换系统原有的 `su`**：把 `tvsu` 放到原 `su` 路径（如 `/system/xbin/su` 或 `/system/bin/su`，`chmod 755`），并移除原 su（保留一份 `su.orig` 备份以便救援）。`tvsu` 兼容 `su -c "cmd"` 与 `su 0 cmd` 形式，这样依赖 `su` 的应用/脚本也会统一走 TVKit 的受管 root 与审计。详细步骤与风险提示见 [docs/NOFLASH_INSTALL.md](docs/NOFLASH_INSTALL.md)。
+
+## GitHub CI 发布
+
+- `.github/workflows/ci.yml`：push/PR 时构建 native 组件和无签名 APK。
+- `.github/workflows/release.yml`：推送 `v*` 标签（或手动指定已有标签）后构建并签名 APK，上传 `/apk/TVKit-<versionName>-<versionCode>.apk` 到 SourceForge，并创建 GitHub Release（APK、tvkeyd、tvsu、tvkit-root.jar、SHA256SUMS.txt）。
+- TVKit 的系统镜像（固件）不在 CI 中构建：它依赖不随仓库分发的第三方底包；固件仍按 [docs/FIRMWARE.md](docs/FIRMWARE.md) 的流程单独发布。
+- 版本规则：标签 `v<versionName>` 必须与 `app/AndroidManifest.xml` 一致；versionCode 从 manifest 读取。
+
+仓库 Secrets：`TVKIT_KEYSTORE_BASE64`、`TVKIT_KS_PASS`、`SFTP_PASSWORD`，可选 `SFTP_USERNAME`（默认 `wzmwayne`）。SourceForge 目标目录 `/home/frs/project/tvkit/apk/`。
 
 ## 许可
 

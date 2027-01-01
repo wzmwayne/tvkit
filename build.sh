@@ -3,17 +3,20 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 W="$(dirname "$ROOT")"
-SDK="$W/androidsdk"
+SDK="${SDK:-$W/androidsdk}"
 AJ="$SDK/platforms/android-34/android.jar"
-BT="$SDK/build-tools/34.0.0"
-D8="$SDK/build-tools/36.0.0/d8"
+BT="${BT:-$SDK/build-tools/34.0.0}"
+D8="${D8:-$SDK/build-tools/36.0.0/d8}"
 APP="$ROOT/app"
 OUT="$ROOT/build"
+VERSION_CODE="${VERSION_CODE:-$(sed -n 's/.*android:versionCode="\([0-9][0-9]*\)".*/\1/p' "$APP/AndroidManifest.xml" | head -n1)}"
+VERSION_NAME="${VERSION_NAME:-$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$APP/AndroidManifest.xml" | head -n1)}"
+if [ -z "$VERSION_CODE" ] || [ -z "$VERSION_NAME" ]; then echo "versionCode/versionName missing in manifest" >&2; exit 2; fi
 mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex"
 
 "$BT/aapt2" compile --dir "$APP/res" -o "$OUT/res.zip"
 mkdir -p "$APP/assets"
-"$BT/aapt2" link -o "$OUT/base.apk" -I "$AJ" --manifest "$APP/AndroidManifest.xml" --java "$OUT/gen" -A "$APP/assets" "$OUT/res.zip" --min-sdk-version 29 --target-sdk-version 34 --version-code 1 --version-name 1.0
+"$BT/aapt2" link -o "$OUT/base.apk" -I "$AJ" --manifest "$APP/AndroidManifest.xml" --java "$OUT/gen" -A "$APP/assets" "$OUT/res.zip" --min-sdk-version 29 --target-sdk-version 34 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME"
 rm -rf "$OUT/classes" "$OUT/dex"; mkdir -p "$OUT/classes" "$OUT/dex"
 find "$APP/java" "$OUT/gen" -name "*.java" > "$OUT/sources.txt"
 if ! javac -source 11 -target 11 -encoding UTF-8 -classpath "$AJ" -d "$OUT/classes" @"$OUT/sources.txt" > "$OUT/javac.log" 2>&1; then
@@ -25,15 +28,21 @@ grep -v "^warning:" "$OUT/javac.log" || true
 "$D8" --lib "$AJ" --min-api 29 --output "$OUT/dex" $(find "$OUT/classes" -name "*.class")
 ( cd "$OUT/dex" && zip -q -j ../base.apk classes.dex >/dev/null )
 "$BT/zipalign" -f 4 "$OUT/base.apk" "$OUT/aligned.apk"
+
+if [ "${SKIP_SIGN:-0}" = "1" ]; then
+  cp "$OUT/aligned.apk" "$OUT/TVKit-unsigned.apk"
+  echo "UNSIGNED: $OUT/TVKit-unsigned.apk ($(stat -c %s "$OUT/TVKit-unsigned.apk") bytes)"
+  exit 0
+fi
 # ---- signing -------------------------------------------------------------
 # The keystore password is never stored in this script. Resolution order:
 #   1) TVKIT_KS_PASS in the environment   (e.g. export TVKIT_KS_PASS=... )
 #   2) ~/.config/tvkit/ks.pass           (first line, chmod 600 recommended)
 #   3) pass show tvkit/keystore          (password-store if installed)
 #   4) interactive prompt (read -s, once per build)
-KS="$OUT/tvkit.keystore"
+KS="${KS:-$OUT/tvkit.keystore}"
 ALIAS="tvkit"
-TVKIT_KS_PASS=""
+TVKIT_KS_PASS="${TVKIT_KS_PASS:-}"
 resolve_ks_pass() {
   if [ -n "$TVKIT_KS_PASS" ]; then export TVKIT_KS_PASS; return 0; fi
   local f="$HOME/.config/tvkit/ks.pass"
