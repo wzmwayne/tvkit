@@ -1,0 +1,38 @@
+name: Cleanup SourceForge /apk
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Remove tvlive APKs from TVKit SourceForge /apk
+        env:
+          SFTP_PASSWORD: ${{ secrets.SFTP_PASSWORD }}
+          SFTP_USERNAME: ${{ secrets.SFTP_USERNAME || 'wzmwayne' }}
+        run: |
+          set -euo pipefail
+          : "${SFTP_PASSWORD:?SFTP_PASSWORD secret is required}"
+          ASKPASS="$(mktemp)"
+          BATCH="$(mktemp)"
+          cat > "$ASKPASS" <<'EOF'
+          #!/bin/sh
+          printf '%s\n' "$SFTP_PASSWORD"
+          EOF
+          chmod 700 "$ASKPASS"
+          cat > "$BATCH" <<'EOF'
+          cd /home/frs/project/tvkit/apk
+          ls -l
+          -rm tvlive-1.0.0-1.apk
+          -rm tvlive-1.0.1-2.apk
+          -rm tvlive-1.0.2-3.apk
+          -rm tvlive-1.0.3-4.apk
+          ls -l
+          bye
+          EOF
+          export SSH_ASKPASS="$ASKPASS" SSH_ASKPASS_REQUIRE=force DISPLAY=:0
+          setsid -w sftp -oStrictHostKeyChecking=accept-new "${SFTP_USERNAME}@frs.sourceforge.net" < "$BATCH"
+          rm -f "$ASKPASS" "$BATCH"
