@@ -17,7 +17,7 @@ import com.tvkit.box.ui.TvUi;
 public class SettingsActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setStatusBarColor(Color.BLACK);
+        UiUtil.setStatusBarBlack(this);
         TvPage p = new TvPage(this, "设置");
         setContentView(p.root);
         LinearLayout list = p.body;
@@ -38,8 +38,10 @@ public class SettingsActivity extends Activity {
 
         addSection(list, "系统");
         addRow(list, "打开原生设置", v -> UiUtil.openNativeSettings(this));
-        addRow(list, "重新运行向导", v -> openWizard());
-        addRow(list, "重置已配置状态", v -> confirmReset());
+        if (RootClient.isRoot()) {
+            addRow(list, "重新运行向导", v -> openWizard());
+            addRow(list, "重置已配置状态", v -> confirmReset());
+        }
 
         addSection(list, "其他");
         addRow(list, "工具箱", v -> startActivity(new Intent(this, ToolboxActivity.class)));
@@ -74,6 +76,7 @@ public class SettingsActivity extends Activity {
                 .setTitle("重置已配置状态")
                 .setMessage("将清除激活完成状态；下次启动或点击“重新运行向导”会重新进入激活向导。")
                 .setPositiveButton("确认", (d, w) -> {
+                    HomePrefs.setSetupDone(this, false);
                     boolean ok = false;
                     try {
                         android.provider.Settings.Global.putInt(getContentResolver(), android.provider.Settings.Global.DEVICE_PROVISIONED, 0);

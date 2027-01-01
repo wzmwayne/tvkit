@@ -10,11 +10,12 @@ import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Long-press (OK) / MENU action sheet shared by Home, All apps and System apps.
- * Pinning is stored in {@link HomePrefs}; destructive actions go through rootd when available
- * and fall back to the platform uninstall dialog otherwise.
+ * Every action tries rootd first, then falls back to the system UI / standard intent;
+ * failures are reported only after the fallback also fails.
  */
 public final class AppActions {
     private AppActions() {}
@@ -55,10 +56,9 @@ public final class AppActions {
                     } else if ("info".equals(id)) {
                         openInfo(a, pkg);
                     } else if ("stop".equals(id)) {
-                        exec(a, "am force-stop " + UiUtil.shq(pkg), "已强行停止 " + label, cb);
+                        stop(a, pkg, label, cb);
                     } else if ("clear".equals(id)) {
-                        confirm(a, "清除应用数据？", "将清除 " + label + " 的全部数据，且不可恢复。",
-                                "pm clear " + UiUtil.shq(pkg), cb);
+                        clear(a, pkg, label, cb);
                     } else if ("uninstall".equals(id)) {
                         uninstall(a, pkg, cls, label, cb);
                     }
@@ -78,7 +78,7 @@ public final class AppActions {
         }
     }
 
-    private static void openInfo(Activity a, String pkg) {
+    static void openInfo(Activity a, String pkg) {
         try {
             Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
             i.setData(Uri.parse("package:" + pkg));
@@ -89,66 +89,76 @@ public final class AppActions {
         }
     }
 
-    private static void uninstall(final Activity a, final String pkg, final String cls,
-                                  final String label, final Callback cb) {
-        if (RootClient.available()) {
-            new AlertDialog.Builder(a)
-                    .setTitle("卸载应用？")
-                    .setMessage("将为当前用户卸载 " + label + "（" + pkg + "）。应用数据会一并删除。")
-                    .setPositiveButton("卸载", (d, w) -> new Thread(() -> {
-                        String out;
-                        try {
-                            out = UiUtil.stripRc(RootClient.shTimeout(180,
-                                    "pm uninstall --user 0 " + UiUtil.shq(pkg) + " 2>&1")).trim();
-                        } catch (Exception e) {
-                            out = "失败：" + e.getMessage();
-                        }
-                        final String fo = out;
-                        a.runOnUiThread(() -> {
-                            if (a.isFinishing()) return;
-                            boolean ok = fo.toLowerCase().contains("success");
-                            Toast.makeText(a, ok ? "已卸载：" + label : ("卸载失败：" + UiUtil.abbreviate(fo, 120)),
-                                    Toast.LENGTH_LONG).show();
-                            HomePrefs.removePackage(a, pkg);
-                            if (cb != null) cb.onChanged();
-                        });
-                    }, "app-uninstall").start())
-                    .setNegativeButton("取消", null)
-                    .show();
-        } else {
-            try {
-                Intent i = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg));
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                a.startActivity(i);
-            } catch (Exception e) {
-                Toast.makeText(a, "卸载失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
-            }
-        }
+    private static String runRoot(String cmd) {
+        try { return UiUtil.stripRc(RootClient.shTimeout(180, cmd)).trim(); }
+        catch (Exception e) { return "失败：" + e.getMessage(); }
     }
 
-    private static void confirm(final Activity a, String title, String msg, final String cmd, final Callback cb) {
-        new AlertDialog.Builder(a)
-                .setTitle(title).setMessage(msg)
-                .setPositiveButton("确定", (d, w) -> exec(a, cmd, "已完成", cb))
-                .setNegativeButton("取消", null)
-                .show();
-    }
-
-    private static void exec(final Activity a, final String cmd, final String okMsg, final Callback cb) {
-        if (!RootClient.available()) {
-            Toast.makeText(a, "rootd 未运行，无法执行该操作", Toast.LENGTH_LONG).show();
-            return;
-        }
+    static void stop(final Activity a, final String pkg, final String label, final Callback cb) {
         new Thread(() -> {
-            String out;
-            try { out = UiUtil.stripRc(RootClient.shTimeout(180, cmd)).trim(); }
-            catch (Exception e) { out = "失败：" + e.getMessage(); }
+            String out = runRoot("am force-stop " + UiUtil.shq(pkg));
+            boolean ok = !out.startsWith("失败");
+            if (ok) {
+                String check = runRoot("pidof " + UiUtil.shq(pkg));
+                if (!check.startsWith("失败")) ok = check.trim().isEmpty();
+            }
+            final boolean fok = ok;
             final String fo = out;
             a.runOnUiThread(() -> {
                 if (a.isFinishing()) return;
-                Toast.makeText(a, UiUtil.abbreviate(fo.isEmpty() ? okMsg : fo, 160), Toast.LENGTH_LONG).show();
+                if (fok) Toast.makeText(a, "已强行停止 " + label, Toast.LENGTH_SHORT).show();
+                else {
+                    Toast.makeText(a, "rootd 未能强行停止（" + UiUtil.abbreviate(fo, 80) + "），改在系统应用信息页操作", Toast.LENGTH_LONG).show();
+                    openInfo(a, pkg);
+                }
                 if (cb != null) cb.onChanged();
             });
-        }, "app-action").start();
+        }, "app-stop").start();
+    }
+
+    static void clear(final Activity a, final String pkg, final String label, final Callback cb) {
+        new Thread(() -> {
+            String out = runRoot("pm clear " + UiUtil.shq(pkg));
+            boolean ok = out.toLowerCase(Locale.ROOT).contains("success");
+            final boolean fok = ok;
+            final String fo = out;
+            a.runOnUiThread(() -> {
+                if (a.isFinishing()) return;
+                if (fok) Toast.makeText(a, "已清除 " + label + " 的数据", Toast.LENGTH_SHORT).show();
+                else {
+                    Toast.makeText(a, "rootd 未能清除数据（" + UiUtil.abbreviate(fo, 80) + "），改在系统应用信息页操作", Toast.LENGTH_LONG).show();
+                    openInfo(a, pkg);
+                }
+                if (cb != null) cb.onChanged();
+            });
+        }, "app-clear").start();
+    }
+
+    static void uninstall(final Activity a, final String pkg, final String cls,
+                                  final String label, final Callback cb) {
+        new Thread(() -> {
+            String out = runRoot("pm uninstall --user 0 " + UiUtil.shq(pkg));
+            boolean ok = out.toLowerCase(Locale.ROOT).contains("success");
+            final boolean fok = ok;
+            final String fo = out;
+            a.runOnUiThread(() -> {
+                if (a.isFinishing()) return;
+                if (fok) {
+                    Toast.makeText(a, "已卸载：" + label, Toast.LENGTH_LONG).show();
+                    HomePrefs.removePackage(a, pkg);
+                    if (cb != null) cb.onChanged();
+                } else {
+                    Toast.makeText(a, "rootd 卸载未成功（" + UiUtil.abbreviate(fo, 80) + "），转系统卸载界面", Toast.LENGTH_LONG).show();
+                    try {
+                        Intent i = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg));
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        a.startActivity(i);
+                    } catch (Exception e) {
+                        Toast.makeText(a, "无法打开系统卸载界面：" + e.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                    if (cb != null) cb.onChanged();
+                }
+            });
+        }, "app-uninstall").start();
     }
 }

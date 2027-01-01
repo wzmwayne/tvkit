@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 
 public final class AppCatalog {
@@ -22,8 +23,13 @@ public final class AppCatalog {
         PackageManager pm = ctx.getPackageManager();
         Intent i = new Intent(Intent.ACTION_MAIN);
         i.addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> ris = pm.queryIntentActivities(i, 0);
-        List<AppEntry> list = new ArrayList<>();
+        List<ResolveInfo> ris = new ArrayList<>(pm.queryIntentActivities(i, 0));
+        try {
+            Intent tv = new Intent(Intent.ACTION_MAIN);
+            tv.addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
+            ris.addAll(pm.queryIntentActivities(tv, 0));
+        } catch (Exception ignored) {}
+        LinkedHashMap<String, AppEntry> map = new LinkedHashMap<>();
         String self = ctx.getPackageName();
         for (ResolveInfo ri : ris) {
             if (ri.activityInfo == null) continue;
@@ -32,9 +38,11 @@ public final class AppCatalog {
             ApplicationInfo ai = ri.activityInfo.applicationInfo;
             if (ai == null) continue;
             if (isSystemApp(ai) != system) continue;
-            list.add(new AppEntry(String.valueOf(ri.loadLabel(pm)), pkg, ri.activityInfo.name));
+            String key = pkg + "/" + ri.activityInfo.name;
+            if (!map.containsKey(key)) map.put(key, new AppEntry(String.valueOf(ri.loadLabel(pm)), pkg, ri.activityInfo.name));
         }
-        list.sort((a, b) -> a.label.compareToIgnoreCase(b.label));
+        List<AppEntry> list = new ArrayList<>(map.values());
+        java.util.Collections.sort(list, (a, b) -> a.label.compareToIgnoreCase(b.label));
         return list;
     }
 }

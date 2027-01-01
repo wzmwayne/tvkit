@@ -7,7 +7,7 @@
   - 通过 EVIOCGRAB 抓取所有 EV_KEY 且无 EV_ABS 的输入设备（含含 REL 的遥控器设备，转发 REL）。
   - 创建 uinput 虚拟键盘：名称 `tvkey`，vendor `0x1209`，product `0x0002`，输出 EV_KEY + EV_REL。
   - Boot 时加载映射配置；非 CAPTURE 状态按映射转发（passthrough）。
-- 配置：`/data/system/tvkit/keymap.json`（缺失时回退 `/system/etc/tvkit/keymap.default.json`）
+- 配置：`/data/system/tvkit/keymap.json` 或 `/data/local/tmp/tvkit/keymap.json`（两者存在时取修改时间较新的），缺失时回退 `/system/etc/tvkit/keymap.default.json`
 
 ### keymap.json
 
@@ -43,10 +43,11 @@
 
 - 守护进程：`/system/framework/tvkit-root.jar` + `/system/bin/tvrootd` 包装脚本（`app_process` 启动 `com.tvkit.rootd.Main`，init 服务 `tvrootd`）。
 - 客户端：`/system/bin/tvsu`（非 setuid，连接 abstract socket `tvrootd` 执行命令）。
-- 授权：对端 UID 通过 `LocalSocket.getPeerCredentials()` 获取；允许 `uid 0`、`com.tvkit.box` 的 UID（支持延迟解析与按包名兜底），以及 `root_policy.json` 中允许/拒绝的 UID。首次未知 UID 会拉起 `RootRequestActivity` 询问。
-- 策略文件：`/data/system/tvkit/root_policy.json`（`{"allowed":[uid,...]}`）。
-- 数据目录：`/data/system/tvkit`（keymap、备份、策略）。
-- 日志：`/data/local/tmp/tvkit-root.log`；keyd 日志：`/data/local/tmp/tvkeyd.log`。
+- 授权：对端 UID 通过 `LocalSocket.getPeerCredentials()` 获取；默认允许 `uid 0` 以及包名 `com.tvkit.box` 且签名证书 SHA-256 匹配 `84e5cdf0a60c916a69527856b3f363548627ea0cdaf98ebaabfed90df21e5074` 的 UID；其他 UID 走 `root_policy.json` 的允许/拒绝或首次拉起 `RootRequestActivity` 询问。
+- 运行身份：支持 root 与 shell；shell 模式自动探测数据目录，优先 `/data/system/tvkit`，不可写时回退 `/data/local/tmp/tvkit`；`READ/WRITE` 对主数据目录路径会在主目录与回退目录间自动尝试。`--socket <name>` 可覆盖抽象 socket 名（默认 `tvrootd`）。
+- 策略文件：主数据目录下的 `root_policy.json`（`{"allowed":[uid,...]}`）。
+- 数据目录：`/data/system/tvkit`（root）或 `/data/local/tmp/tvkit`（shell 回退），存放 keymap、备份、策略。
+- 日志：`/data/local/tmp/tvkit-root.log`；shell 模式 `/data/local/tmp/tvrootd-shell.log`；keyd 日志：`/data/local/tmp/tvkeyd.log`。
 
 ### 控制 socket（abstract socket `tvrootd`）
 
@@ -54,7 +55,8 @@
 
 | 请求 | 响应 |
 |---|---|
-| `PING` | `OK pong` |
+| `PING` | `OK pong uid=<uid>` |
+| `WHOAMI` | `OK <uid>` |
 | `EXEC <b64 cwd> <b64 argv0> ...` | `OK <b64("RC=<n>\n" + output)>` |
 | `READ <b64 path>` | `OK <b64 bytes>` 或 `ERR notfound` |
 | `WRITE <b64 path> <b64 content>` | `OK`（原子写入） |
@@ -81,7 +83,7 @@
 - 端口 `8067`，绑定当前局域网 IPv4；仅页面可见期间运行（`onStart` 启动、`onStop/onDestroy` 停止），进程内单例（重复进入页面不会二次绑定端口）。
 - `GET /`：上传页面（内嵌 `assets/lan.html`，使用 XMLHttpRequest，提交后不跳转页面）。
 - `GET /status`：当前任务快照 JSON `{active,kind,name,phase,done,total,bps}`，便于页面刷新后恢复进度显示。
-- `POST /install`：`multipart/form-data`（字段 `file`，仅 .apk），流式写入临时文件后校验，再通过 rootd 执行 `pm install -r`。
-- `POST /upload`：`multipart/form-data`，流式写入临时文件后保存到 `/sdcard/Download/`（重名自动追加序号）。
+- `POST /install`：`multipart/form-data`（字段 `file`，仅 .apk），流式写入临时文件后校验；先尝试 rootd `pm install -r` 并回读验证，失败则交给系统安装器（`content://com.tvkit.box.files/...`，旧系统回退 file URI）。
+- `POST /upload`：`multipart/form-data`，流式写入临时文件后先尝试 rootd 保存并验证；失败回退 MediaStore Downloads（Android 10+）或公开 Download 目录（旧系统），重名自动追加序号。
 - 请求体边接收边落盘并上报进度（约 200ms 一次），电视端显示当前任务、百分比、已传输/总量与速度；`Accept: application/json` 时响应 JSON，否则回退 HTML 结果页。
 - 单文件上限 1GB；默认无鉴权，仅限可信局域网使用。

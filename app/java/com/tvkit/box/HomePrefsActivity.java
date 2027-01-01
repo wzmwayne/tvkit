@@ -11,7 +11,7 @@ import com.tvkit.box.ui.TvUi;
 public class HomePrefsActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setStatusBarColor(Color.BLACK);
+        UiUtil.setStatusBarBlack(this);
         TvPage p = new TvPage(this, "桌面");
         setContentView(p.root);
 

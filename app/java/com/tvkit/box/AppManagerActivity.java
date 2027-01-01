@@ -42,10 +42,14 @@ public class AppManagerActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setStatusBarColor(Color.BLACK);
+        UiUtil.setStatusBarBlack(this);
         page = new TvPage(this, "应用管理");
         setContentView(page.root);
-        page.body.addView(TvUi.text(this, "查看已安装应用并执行卸载、停用、强停、清数据等操作（需要 rootd）。", TvUi.MUTED, 14));
+        int uid = RootClient.uid();
+        String note = uid == 0 ? "查看已安装应用并执行卸载、停用、强停、清数据等操作（rootd 以 root 运行）。"
+                : (uid > 0 ? "当前 rootd 以 uid " + uid + " 运行（shell 退路）：会先尝试 root 操作，失败回退系统应用信息页。"
+                : "未连接 rootd：会先尝试 root 操作，失败后回退系统应用信息页 / 系统卸载界面。");
+        page.body.addView(TvUi.text(this, note, TvUi.MUTED, 14));
         page.body.addView(TvUi.space(this, 8));
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -108,7 +112,7 @@ public class AppManagerActivity extends Activity {
                         && st != PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER;
                 temp.add(it);
             }
-            temp.sort((a, b) -> a.label.compareToIgnoreCase(b.label));
+            java.util.Collections.sort(temp, (a, b) -> a.label.compareToIgnoreCase(b.label));
             runOnUiThread(() -> {
                 if (seq != loadSeq || isFinishing()) return;
                 items.clear();
@@ -181,35 +185,47 @@ public class AppManagerActivity extends Activity {
                             break;
                         }
                         case "info": UiUtil.openAppDetails(this, it.pkg); break;
-                        case "stop": exec("am force-stop " + UiUtil.shq(it.pkg), "已强行停止"); break;
-                        case "disable": confirm("停用应用？", "停用 " + it.label + "，其他应用可能无法正常调用它。", "pm disable-user --user 0 " + UiUtil.shq(it.pkg)); break;
-                        case "enable": exec("pm enable --user 0 " + UiUtil.shq(it.pkg), "已启用"); break;
-                        case "clear": confirm("清除应用数据？", "将清除 " + it.label + " 的全部数据。", "pm clear " + UiUtil.shq(it.pkg)); break;
-                        case "uninstall": confirm("卸载应用？", "将为用户 0 卸载 " + it.label + "。", "pm uninstall --user 0 " + UiUtil.shq(it.pkg)); break;
+                        case "stop": AppActions.stop(this, it.pkg, it.label, this::load); break;
+                        case "disable": confirmEnable(it, false); break;
+                        case "enable": confirmEnable(it, true); break;
+                        case "clear": AppActions.clear(this, it.pkg, it.label, this::load); break;
+                        case "uninstall": AppActions.uninstall(this, it.pkg, null, it.label, this::load); break;
                     }
                 })
                 .setNegativeButton("取消", null)
                 .show();
     }
 
-    private void confirm(String title, String msg, final String cmd) {
+    private void confirmEnable(final AppItem it, final boolean enable) {
         new AlertDialog.Builder(this)
-                .setTitle(title).setMessage(msg)
-                .setPositiveButton("确定", (d, w) -> exec(cmd, "已完成"))
+                .setTitle(enable ? "启用应用？" : "停用应用？")
+                .setMessage(enable ? ("启用 " + it.label + "。") : ("停用 " + it.label + "，其他应用可能无法正常调用它。"))
+                .setPositiveButton("确定", (d, w) -> setEnabled(it, enable))
                 .setNegativeButton("取消", null).show();
     }
 
-    private void exec(final String cmd, final String okMsg) {
-        if (!RootClient.available()) { Toast.makeText(this, "rootd 未运行", Toast.LENGTH_LONG).show(); return; }
+    private void setEnabled(final AppItem it, final boolean enable) {
         new Thread(() -> {
             String out;
-            try { out = UiUtil.stripRc(RootClient.sh(cmd)).trim(); } catch (Exception e) { out = "失败：" + e.getMessage(); }
+            try {
+                out = UiUtil.stripRc(RootClient.sh("pm " + (enable ? "enable" : "disable-user") + " --user 0 " + UiUtil.shq(it.pkg))).trim();
+            } catch (Exception e) { out = "失败：" + e.getMessage(); }
+            boolean ok = false;
+            try {
+                int st = getPackageManager().getApplicationEnabledSetting(it.pkg);
+                ok = enable ? (st == PackageManager.COMPONENT_ENABLED_STATE_ENABLED || st == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+                        : (st == PackageManager.COMPONENT_ENABLED_STATE_DISABLED || st == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER);
+            } catch (Exception ignored) {}
+            final boolean fok = ok;
             final String fo = out;
             runOnUiThread(() -> {
                 if (isFinishing()) return;
-                Toast.makeText(this, UiUtil.abbreviate(fo.isEmpty() ? okMsg : fo, 160), Toast.LENGTH_LONG).show();
-                load();
+                if (fok) { Toast.makeText(this, enable ? "已启用" : "已停用", Toast.LENGTH_SHORT).show(); load(); }
+                else {
+                    Toast.makeText(this, "rootd 未成功（" + UiUtil.abbreviate(fo, 100) + "），打开系统应用信息页", Toast.LENGTH_LONG).show();
+                    UiUtil.openAppDetails(this, it.pkg);
+                }
             });
-        }, "app-action").start();
+        }, "app-enabled").start();
     }
 }

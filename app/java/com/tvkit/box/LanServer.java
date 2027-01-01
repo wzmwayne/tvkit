@@ -3,6 +3,8 @@ package com.tvkit.box;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.os.Handler;
+import android.os.Looper;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -260,21 +262,70 @@ public class LanServer {
                     return;
                 }
                 phase(kind, fileName, "安装中");
+                PackageInfo uploaded = null;
+                try { uploaded = ctx.getPackageManager().getPackageArchiveInfo(temp.getAbsolutePath(), 0); } catch (Exception ignored) {}
+                String rootFailure = null;
                 String res;
                 try {
                     res = UiUtil.stripRc(RootClient.shTimeout(600, "pm install -r " + UiUtil.shq(temp.getAbsolutePath()))).trim();
                 } catch (Exception e) {
                     res = "失败：" + e.getMessage();
                 }
-                boolean ok = res.contains("Success") || res.toLowerCase(Locale.ROOT).contains("success");
-                String msg = ok ? "已安装 " + fileName : (res.isEmpty() ? "安装失败（无输出）" : res);
-                if (msg.length() > 300) msg = msg.substring(0, 300) + "…";
-                respond(out, json, ok ? 200 : 500, ok, ok ? "应用已安装" : "应用安装失败", fileName, msg);
-                finishTask(kind, fileName, ok, msg);
+                boolean rootOk = (res.contains("Success") || res.toLowerCase(Locale.ROOT).contains("success"))
+                        && verifyInstalled(uploaded);
+                if (rootOk) {
+                    String msg = "已安装 " + fileName;
+                    if (msg.length() > 300) msg = msg.substring(0, 300) + "…";
+                    respond(out, json, 200, true, "应用已安装", fileName, msg);
+                    finishTask(kind, fileName, true, msg);
+                    return;
+                }
+                rootFailure = res.isEmpty() ? "rootd 安装未成功" : res;
+                if (rootFailure.length() > 200) rootFailure = rootFailure.substring(0, 200) + "…";
+                phase(kind, fileName, "准备系统安装器");
+                File staged;
+                try {
+                    staged = ApkInstaller.stage(ctx, temp, fileName);
+                } catch (Exception e) {
+                    String msg = "rootd 安装未成功，准备系统安装器也失败：" + e.getMessage();
+                    respond(out, json, 500, false, "应用安装失败", fileName, UiUtil.abbreviate(msg, 300));
+                    finishTask(kind, fileName, false, msg);
+                    return;
+                }
+                if (!ApkInstaller.canLaunch(ctx, staged)) {
+                    String msg = "未找到系统安装器，无法安装" + (rootFailure == null ? "" : "（rootd：" + rootFailure + "）");
+                    respond(out, json, 500, false, "应用安装失败", fileName, UiUtil.abbreviate(msg, 300));
+                    finishTask(kind, fileName, false, msg);
+                    return;
+                }
+                boolean needPerm = !ApkInstaller.canRequestPackageInstalls(ctx);
+                String msg = needPerm
+                        ? "已交给系统安装器；如系统提示，请允许 TVKit 安装未知应用并确认"
+                        : "已交给系统安装器，请在电视上确认安装";
+                if (rootFailure != null) msg = "rootd 安装未成功（" + rootFailure + "）；" + msg;
+                respond(out, json, 200, true, "已请求安装", fileName, UiUtil.abbreviate(msg, 300));
+                finishTask(kind, fileName, true, msg);
+                final File target = staged;
+                new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                    String launchErr = ApkInstaller.launch(ctx, target);
+                    if (launchErr != null) {
+                        try { android.widget.Toast.makeText(ctx, launchErr, android.widget.Toast.LENGTH_LONG).show(); } catch (Exception ignored) {}
+                    }
+                }, 500);
             } else {
                 phase(kind, fileName, "保存中");
-                String saved;
+                String saved = null;
+                String rootSaveFailure = null;
                 try { saved = saveToDownload(temp, fileName); } catch (Exception e) { saved = "失败：" + e.getMessage(); }
+                if (saved != null && saved.startsWith("失败")) { rootSaveFailure = saved; saved = null; }
+                if (saved == null) {
+                    try {
+                        saved = DownloadSaver.save(ctx, temp, fileName);
+                    } catch (Exception e) {
+                        saved = "失败：" + e.getMessage()
+                                + (rootSaveFailure == null ? "" : "（rootd：" + rootSaveFailure + "）");
+                    }
+                }
                 boolean ok = !saved.startsWith("失败");
                 String msg = ok ? "已保存到 " + saved : saved;
                 respond(out, json, ok ? 200 : 500, ok, ok ? "文件已保存" : "文件保存失败", fileName, msg);
@@ -324,6 +375,18 @@ public class LanServer {
         }
     }
 
+    private boolean verifyInstalled(PackageInfo uploaded) {
+        if (uploaded == null || uploaded.packageName == null) return true;
+        for (int i = 0; i < 4; i++) {
+            try {
+                PackageInfo installed = ctx.getPackageManager().getPackageInfo(uploaded.packageName, 0);
+                if (installed != null && installed.versionCode >= uploaded.versionCode) return true;
+            } catch (Exception ignored) {}
+            try { Thread.sleep(200); } catch (InterruptedException ignored) { break; }
+        }
+        return false;
+    }
+
     private String saveToDownload(File temp, String name) throws Exception {
         String base = sanitizeName(name);
         if (base.isEmpty()) return "失败：文件名为空";
@@ -337,13 +400,20 @@ public class LanServer {
         String out = UiUtil.stripRc(RootClient.shTimeout(300, cmd));
         for (String line : out.split("\n")) {
             line = line.trim();
-            if (line.startsWith("SAVED:")) return line.substring(6);
+            if (line.startsWith("SAVED:")) {
+                String path = line.substring(6);
+                try {
+                    String ok = UiUtil.stripRc(RootClient.shTimeout(30, "[ -f " + UiUtil.shq(path) + " ] && echo OK")).trim();
+                    if (ok.contains("OK")) return path;
+                } catch (Exception ignored) {}
+                return "失败：rootd 复制后回读文件失败";
+            }
         }
         String t = out.trim();
         return "失败：" + (t.isEmpty() ? "rootd 复制失败" : UiUtil.abbreviate(t, 200));
     }
 
-    private static String sanitizeName(String name) {
+    static String sanitizeName(String name) {
         if (name == null) return "";
         String n = name.replace('\\', '/');
         int slash = n.lastIndexOf('/');

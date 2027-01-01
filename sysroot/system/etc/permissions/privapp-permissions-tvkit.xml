@@ -7,5 +7,6 @@
         <permission name="android.permission.REBOOT" />
         <permission name="android.permission.INJECT_EVENTS" />
         <permission name="android.permission.READ_LOGS" />
+        <permission name="android.permission.SET_TIME_ZONE" />
     </privapp-permissions>
 </permissions>

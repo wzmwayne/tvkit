@@ -1,20 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="TvKitTheme" parent="@android:style/Theme.Material.NoActionBar">
+    <style name="TvKitTheme" parent="@android:style/Theme.Holo.NoActionBar">
         <item name="android:windowBackground">@color/tvk_bg</item>
-        <item name="android:colorAccent">@color/tvk_fg</item>
         <item name="android:windowFullscreen">true</item>
-        <item name="android:navigationBarColor">@color/tvk_bg</item>
-        <item name="android:statusBarColor">@color/tvk_bg</item>
         <item name="android:textColorPrimary">@color/tvk_fg</item>
         <item name="android:textColorSecondary">@color/tvk_muted</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:windowContentTransitions">false</item>
     </style>
-    <style name="TvKitDialogTheme" parent="@android:style/Theme.Material.Dialog.NoActionBar">
+    <style name="TvKitDialogTheme" parent="@android:style/Theme.Holo.Dialog.NoActionBar">
         <item name="android:windowBackground">@color/tvk_surface</item>
-        <item name="android:colorAccent">@color/tvk_fg</item>
         <item name="android:textColorPrimary">@color/tvk_fg</item>
     </style>
 </resources>

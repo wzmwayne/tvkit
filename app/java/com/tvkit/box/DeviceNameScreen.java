@@ -3,7 +3,6 @@ package com.tvkit.box;
 import android.app.Activity;
 import android.os.Handler;
 import android.os.Looper;
-import android.provider.Settings;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -23,13 +22,14 @@ public class DeviceNameScreen {
 
     public void render() {
         body.removeAllViews();
-        body.addView(TvUi.text(host, "给这台盒子起个名字（用于局域网识别）。", TvUi.MUTED, 14));
+        boolean root = RootClient.isRoot();
+        body.addView(TvUi.text(host, "给这台设备起个名字（用于局域网识别）。", TvUi.MUTED, 14));
+        if (!root) {
+            body.addView(TvUi.text(host, "当前会先尝试 rootd / 系统设置写入并回读；不可用时保存在 TVKit 本地，不改系统设备名。", TvUi.MUTED, 13));
+        }
         body.addView(TvUi.space(host, 8));
-        String cur = null;
-        try { cur = Settings.Global.getString(host.getContentResolver(), "device_name"); } catch (Exception ignored) {}
-        if (cur == null || cur.trim().isEmpty()) cur = "TVKit";
         final EditText e = TvUi.input(host, "设备名");
-        e.setText(cur);
+        e.setText(DeviceNames.current(host));
         body.addView(e);
         body.addView(TvUi.space(host, 8));
         TextView save = TvUi.control(host, "保存名称");
@@ -38,17 +38,15 @@ public class DeviceNameScreen {
             if (name.isEmpty()) name = "TVKit";
             final String fname = name;
             new Thread(() -> {
-                String out;
+                String msg;
                 try {
-                    out = RootClient.sh("settings put global device_name " + UiUtil.shq(fname) + "; echo OK");
-                } catch (Exception ex) {
-                    try {
-                        Settings.Global.putString(host.getContentResolver(), "device_name", fname);
-                        out = "OK";
-                    } catch (Exception ex2) { out = "失败：" + ex2.getMessage(); }
-                }
-                final String fo = out;
-                ui.post(() -> { if (!host.isFinishing()) Toast.makeText(host, fo.contains("OK") ? "已保存" : fo, Toast.LENGTH_SHORT).show(); });
+                    String where = DeviceNames.save(host, fname);
+                    if ("root".equals(where)) msg = "已保存（rootd）";
+                    else if ("system".equals(where)) msg = "已保存（系统设置）";
+                    else msg = "已保存到 TVKit 本地（系统设备名未修改）";
+                } catch (Exception ex) { msg = "失败：" + ex.getMessage(); }
+                final String fo = msg;
+                ui.post(() -> { if (!host.isFinishing()) Toast.makeText(host, fo, Toast.LENGTH_SHORT).show(); });
             }, "device-name").start();
         });
         body.addView(save);

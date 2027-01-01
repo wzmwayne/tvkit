@@ -118,7 +118,7 @@ python3 tvkit/tools/gen_tvkey_kl.py \
 
 - 应用 manifest 声明了 `WRITE_SECURE_SETTINGS`、`INSTALL_PACKAGES`、`DELETE_PACKAGES`、`REBOOT`、`INJECT_EVENTS`、`READ_LOGS` 等特权权限；`privapp-permissions-tvkit.xml` 中列出的是实际需要的项。目标镜像若设 `ro.control_privapp_permissions=enforce`，必须把此 XML 放在 `/system/etc/permissions/`（或合并进镜像原有 whitelist），否则会启动失败/权限被拒。
 - 项目建议**用自带的 `tvsu` 替换系统原有 `su`**（统一走 `tvrootd` 白名单与审计），详见 [NOFLASH_INSTALL.md](NOFLASH_INSTALL.md) 的“关于 su”一节。替换前备份原 su 并确认 `tvsu id` 可用；镜像中不需要额外保留旧的 `/system/xbin/su`。
-- rootd 策略文件为 `/data/system/tvkit/root_policy.json`；`tvrootd` 对 uid 0、`com.tvkit.box` 的 UID（支持延迟解析）以及策略文件中允许的 UID 授权。`tvkeyd` 日志 `/data/local/tmp/tvkeyd.log`，rootd 日志 `/data/local/tmp/tvkit-root.log`。
+- rootd 策略文件为 `/data/system/tvkit/root_policy.json`（shell 运行模式回退 `/data/local/tmp/tvkit/root_policy.json`）；`tvrootd` 对 uid 0、包名 `com.tvkit.box` 且签名匹配 TVKit 证书的 UID（支持延迟解析）以及策略文件中允许的 UID 授权，其他 UID 需授权。`tvkeyd` 日志 `/data/local/tmp/tvkeyd.log`，rootd 日志 `/data/local/tmp/tvkit-root.log`（shell 模式 `/data/local/tmp/tvrootd-shell.log`）。
 
 ## 6. 桌面与激活向导（可选）
 
@@ -151,7 +151,7 @@ adb shell cmd package set-home-activity --user 0 com.tvkit.box/.HomeActivity
 |---|---|
 | 仍是 Android 14 armv7（如其他 S905L3A GSI/TV 固件） | 按本文步骤直接嵌入；注意重建 `tvkey.kl`、privapp 白名单、sepolicy/`su` 域与默认桌面/向导 |
 | Android 14 arm64（无 32 位兼容） | `tvkeyd`/`tvsu` 需用 NDK 编译为 `arm64-v8a`；APK/rootd jar 无 ABI 限制但需 `app_process` 路径正确（64 位通常是 `/system/bin/app_process64` 或 `app_process` 包装）；验证 `/system/bin/linker64` 与 32/64 位运行环境 |
-| 其他 Android 版本（13 及以下/15） | 重新编译 APK（minSdk 29/target 34，检查 API 行为）、native（NDK 对应 API）、验证 init 服务/sepolicy/privapp 规则；`config_webview_packages`/overlay 机制可能不同 |
+| 其他 Android 版本（13 及以下/15） | 重新编译 APK（minSdk 19/target 34，检查 API 行为）、native（NDK 对应 API）、验证 init 服务/sepolicy/privapp 规则；`config_webview_packages`/overlay 机制可能不同 |
 | 其他 SoC/遥控器 | 遥控器键码不同：先用 `getevent`/`evtest` 确认按键 Linux 码，更新 `tvkeyd.c` 的 `KEY_TABLE`、`tvkey.kl` 与 App 的键表（`KeyCalibrationController` 的键列表）；重新校准 |
 | 有 Magisk/其它 su 管理 | 不要让旧的 su 覆盖 `tvsu`/`tvrootd`；按 [NOFLASH_INSTALL.md](NOFLASH_INSTALL.md) 方案 C 做 systemless 时，`service.sh` 启动守护进程并提供 keylayout overlay |
 

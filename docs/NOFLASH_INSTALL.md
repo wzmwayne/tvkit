@@ -76,7 +76,22 @@ adb shell cmd package set-home-activity --user 0 com.tvkit.box/.HomeActivity
 adb install -r tvkit/build/TVKit.apk
 ```
 
-可以打开桌面/设置等界面，但按键校准、网络/时间写入、应用管理、局域网安装、终端、日志等依赖 `tvrootd`/`tvkeyd` 的功能会提示服务不可用。不是完整安装。
+桌面会出现 TVKit 图标，可直接启动；普通模式不会进入激活向导。应用浏览/置顶/应用信息/卸载、系统信息、局域网文件传输、通过系统安装器安装 APK 均可用；网络/时间/设备名会自动尝试 rootd，失败后回退系统设置或本地保存；rootd 专属操作会先尝试，失败后回退到系统界面或明确报错。
+
+## 方案 E：以 shell 身份运行 `tvrootd`（无 root 退路，官方支持）
+
+没有 root 但有 adb shell 或可执行 shell 脚本的设备，可以先以 shell 身份启动 `tvrootd`，获得比普通应用更强但仍受 shell 权限限制的能力（静默安装/卸载、强停/清数据、设置、Wi-Fi 命令、日志、输入注入等）：
+
+```bash
+adb push tvkit/build/tvkit-root.jar /data/local/tmp/tvkit-root.jar
+adb shell 'nohup env CLASSPATH=/data/local/tmp/tvkit-root.jar /system/bin/app_process /system/bin com.tvkit.rootd.Main >/dev/null 2>&1 &'
+```
+
+- 以 shell 身份运行时会自动探测数据目录：优先 `/data/system/tvkit`，不可写时回退 `/data/local/tmp/tvkit`；keymap 写入会回退到该目录，`tvkeyd` 会优先加载较新的 `/data/system/tvkit/keymap.json` 或 `/data/local/tmp/tvkit/keymap.json`。
+- 日志使用 `/data/local/tmp/tvrootd-shell.log`；root 模式仍使用 `/data/local/tmp/tvkit-root.log`。
+- 默认授权仍只针对包名 `com.tvkit.box` 且签名匹配 TVKit 证书的 UID；其他 UID 需要授权。
+- 限制：shell 无法修改 `/data/system`（由 rootd 自动回退）、无法 `setenforce`、挂载系统分区或修改受保护属性；部分 SELinux enforcing 设备可能限制应用连接 shell 创建的 socket，需要 permissive 或对应 sepolicy。
+- 可通过 `--socket <name>` 指定抽象 socket 名（默认 `tvrootd`），便于在不干扰已有 rootd 的情况下测试。
 
 ## 关于 su（建议：用 tvsu 替代原有 su）
 
@@ -99,7 +114,7 @@ adb shell 'restorecon /system/xbin/su /system/bin/su 2>/dev/null || true'
 
 说明：
 - 本项目镜像/方案 A 已不安装旧的 `/system/xbin/su`，而是保留 `/system/bin/tvsu`；把 `tvsu` 放到 `su` 路径只是为了兼容那些只会调用 `su` 的应用/脚本。
-- 替换前务必备份原 su 并确保 `tvrootd` 可以正常响应 `tvsu id`；替换后普通 shell 调用 `su` 将按 rootd 白名单决定是否授权（`com.tvkit.box` 与 uid 0 默认允许，其他 UID 可能触发 `RootRequestActivity` 询问）。
+- 替换前务必备份原 su 并确保 `tvrootd` 可以正常响应 `tvsu id`；替换后普通 shell 调用 `su` 将按 rootd 白名单决定是否授权（`com.tvkit.box` 且签名匹配的 UID 与 uid 0 默认允许，其他 UID 可能触发 `RootRequestActivity` 询问）。
 - 如果不确定是否需要，可先保留原 su，仅使用 `tvsu`；但不要保留一个绕过 TVKit 授权与审计的旧 su 给不受信任应用使用。
 
 ## 安装后检查

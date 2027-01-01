@@ -46,7 +46,7 @@ public class AllAppsActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setStatusBarColor(Color.BLACK);
+        UiUtil.setStatusBarBlack(this);
         setContentView(build());
         load();
     }

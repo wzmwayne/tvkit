@@ -28,10 +28,20 @@ public class WizardActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private KeyCalibrationController calController;
     private boolean introScheduled;
+    private boolean calAvailable, debugAvailable;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setStatusBarColor(Color.BLACK);
+        if (!RootClient.isRoot()) {
+            Intent i = new Intent(this, HomeActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            startActivity(i);
+            finish();
+            return;
+        }
+        calAvailable = RootClient.available() && KeydClient.available();
+        debugAvailable = RootClient.available();
+        UiUtil.setStatusBarBlack(this);
         setContentView(buildRoot());
         calController = new KeyCalibrationController(this, body, true, false, new KeyCalibrationController.Listener() {
             @Override public void onCalibrationCompleted() {
@@ -48,6 +58,9 @@ public class WizardActivity extends Activity {
         else if ("name".equals(extra)) step = STEP_NAME;
         else if ("debug".equals(extra)) step = STEP_DEBUG;
         else if ("finish".equals(extra)) step = STEP_FINISH;
+        if ((step == STEP_CAL && !calAvailable) || (step == STEP_DEBUG && !debugAvailable)) {
+            step = nextStep(STEP_INTRO);
+        }
         render();
     }
 
@@ -61,7 +74,10 @@ public class WizardActivity extends Activity {
             calController.cancel();
             return;
         }
-        if (step > STEP_INTRO) { step--; render(); } else finish();
+        if (step > STEP_INTRO) {
+            int p = prevStep(step);
+            if (p == step) finish(); else { step = p; render(); }
+        } else finish();
     }
 
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
@@ -102,7 +118,7 @@ public class WizardActivity extends Activity {
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setGravity(android.view.Gravity.END);
         btnPrev = TvUi.control(this, "上一步");
-        btnPrev.setOnClickListener(v -> { if (step > STEP_INTRO) { step--; render(); } });
+        btnPrev.setOnClickListener(v -> { if (step > STEP_INTRO) { step = prevStep(step); render(); } });
         btnNext = TvUi.solid(this, "下一步");
         btnNext.setOnClickListener(v -> onNext());
         footer.addView(btnPrev);
@@ -117,8 +133,28 @@ public class WizardActivity extends Activity {
     private void onNext() {
         if (step == STEP_CAL && calController != null && calController.isCalActive()) return;
         if (step == STEP_FINISH) { finishProvision(); return; }
-        step++;
+        step = nextStep(step);
         render();
+    }
+
+    private int nextStep(int s) {
+        int n = s + 1;
+        while (n <= STEP_FINISH) {
+            if (n == STEP_CAL && !calAvailable) { n++; continue; }
+            if (n == STEP_DEBUG && !debugAvailable) { n++; continue; }
+            return n;
+        }
+        return STEP_FINISH;
+    }
+
+    private int prevStep(int s) {
+        int n = s - 1;
+        while (n >= STEP_INTRO) {
+            if (n == STEP_CAL && !calAvailable) { n--; continue; }
+            if (n == STEP_DEBUG && !debugAvailable) { n--; continue; }
+            return n;
+        }
+        return STEP_INTRO;
     }
 
     private void render() {
@@ -169,15 +205,17 @@ public class WizardActivity extends Activity {
         addInfo("设备：" + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL);
         addInfo("Android：" + android.os.Build.VERSION.RELEASE + "（API " + android.os.Build.VERSION.SDK_INT + "）");
         addInfo("内核：" + System.getProperty("os.version"));
-        addInfo("架构：" + android.os.Build.SUPPORTED_ABIS[0]);
+        addInfo("架构：" + UiUtil.primaryAbi());
         body.addView(TvUi.space(this, 16));
-        body.addView(TvUi.text(this, "接下来会依次设置：遥控器校准、网络、时间、设备名称、调试选项，最后进入桌面。", TvUi.MUTED, 14));
+        body.addView(TvUi.text(this, calAvailable && debugAvailable
+                ? "接下来会依次设置：遥控器校准、网络、时间、设备名称、调试选项，最后进入桌面。"
+                : "当前会跳过不可用的服务步骤（" + (!calAvailable ? "遥控器校准" : "") + (!calAvailable && !debugAvailable ? "、" : "") + (!debugAvailable ? "调试" : "") + "），其余步骤照常。", TvUi.MUTED, 14));
         body.addView(TvUi.space(this, 10));
         body.addView(TvUi.text(this, "即将进入遥控器校准…", TvUi.MUTED, 13));
         if (!introScheduled) {
             introScheduled = true;
             ui.postDelayed(() -> {
-                if (!isFinishing() && step == STEP_INTRO) { step = STEP_CAL; render(); }
+                if (!isFinishing() && step == STEP_INTRO) { step = nextStep(STEP_INTRO); render(); }
             }, 3000);
         }
     }
@@ -206,6 +244,7 @@ public class WizardActivity extends Activity {
         if (!ok) {
             try { RootClient.sh("settings put global device_provisioned 1; settings put secure user_setup_complete 1; settings put secure tv_user_setup_complete 1"); } catch (Exception ignored) {}
         }
+        HomePrefs.setSetupDone(this, true);
         Intent i = new Intent(this, HomeActivity.class);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         startActivity(i);

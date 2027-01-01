@@ -24,6 +24,7 @@
 #include <unistd.h>
 
 #define CONFIG_PATH    "/data/system/tvkit/keymap.json"
+#define FALLBACK_CONFIG "/data/local/tmp/tvkit/keymap.json"
 #define DEFAULT_CONFIG "/system/etc/tvkit/keymap.default.json"
 #define LOG_PATH       "/data/local/tmp/tvkeyd.log"
 #define SOCKET_NAME    "tvkeyd"
@@ -251,7 +252,23 @@ static int load_config_from(const char *path, Config *out) {
 }
 static void reload_config(void) {
     Config c;
-    if (load_config_from(CONFIG_PATH, &c) || load_config_from(DEFAULT_CONFIG, &c)) {
+    int loaded = 0;
+    struct stat sp, sf;
+    int hp = stat(CONFIG_PATH, &sp) == 0;
+    int hf = stat(FALLBACK_CONFIG, &sf) == 0;
+    if (hp && hf) {
+        if (sf.st_mtime > sp.st_mtime) loaded = load_config_from(FALLBACK_CONFIG, &c);
+        else loaded = load_config_from(CONFIG_PATH, &c);
+        if (!loaded) loaded = load_config_from(hp ? CONFIG_PATH : FALLBACK_CONFIG, &c);
+    } else if (hp) {
+        loaded = load_config_from(FALLBACK_CONFIG, &c);
+        if (!loaded) loaded = load_config_from(CONFIG_PATH, &c);
+    } else if (hf) {
+        loaded = load_config_from(CONFIG_PATH, &c);
+        if (!loaded) loaded = load_config_from(FALLBACK_CONFIG, &c);
+    }
+    if (!loaded) loaded = load_config_from(DEFAULT_CONFIG, &c);
+    if (loaded) {
         g_cfg = c;
         logf("config loaded: maps=%d passthrough=%d virtual=%s", g_cfg.nmaps, g_cfg.passthrough, g_cfg.virtual_name);
     } else {

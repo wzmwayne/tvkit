@@ -9,7 +9,7 @@ import com.tvkit.box.ui.TvPage;
 public class TimeActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setStatusBarColor(Color.BLACK);
+        UiUtil.setStatusBarBlack(this);
         TvPage p = new TvPage(this, "时间与时区");
         setContentView(p.root);
         new TimeScreen(this, p.body).render();

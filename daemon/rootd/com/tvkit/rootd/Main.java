@@ -1,7 +1,14 @@
 package com.tvkit.rootd;
 
+import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
+import android.os.Build;
+import android.os.Looper;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -11,6 +18,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -22,9 +30,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class Main {
-    private static final String DATA_DIR = "/data/system/tvkit";
-    private static final String POLICY = DATA_DIR + "/root_policy.json";
+    private static final String PRIMARY_DATA_DIR = "/data/system/tvkit";
+    private static final String FALLBACK_DATA_DIR = "/data/local/tmp/tvkit";
+    private static final String TRUSTED_SHA256 = "84e5cdf0a60c916a69527856b3f363548627ea0cdaf98ebaabfed90df21e5074";
     private static final String LOG = "/data/local/tmp/tvkit-root.log";
+    private static final String LOG_SHELL = "/data/local/tmp/tvrootd-shell.log";
     private static final String SOCKET = "tvrootd";
     private static final int MAX_OUT = 256 * 1024;
     private static final int MAX_FILE = 4 * 1024 * 1024;
@@ -32,15 +42,26 @@ public final class Main {
     private static final int DEFAULT_EXEC_TIMEOUT = 60;
 
     private static int appUid = -1;
+    private static int myUid = -1;
+    private static String dataDir = PRIMARY_DATA_DIR;
+    private static String policyPath = PRIMARY_DATA_DIR + "/root_policy.json";
+    private static String logPath = LOG;
+    private static String socketName = SOCKET;
+    private static PackageManager sPm;
     private static final Set<Integer> allowed = new HashSet<>();
     private static final Set<Integer> denied = new HashSet<>();
     private static final Set<Integer> prompted = new HashSet<>();
     private static final Map<Integer, String> pkgCache = new HashMap<>();
 
     public static void main(String[] args) throws Exception {
-        new File(DATA_DIR).mkdirs();
-        chmod(DATA_DIR, "0711");
-        log("tvrootd start");
+        myUid = android.os.Process.myUid();
+        if (myUid != 0) logPath = LOG_SHELL;
+        for (int i = 0; i + 1 < args.length; i++) {
+            if ("--socket".equals(args[i])) socketName = args[i + 1];
+        }
+        dataDir = chooseDataDir();
+        policyPath = dataDir + "/root_policy.json";
+        log("tvrootd start uid=" + myUid + " dataDir=" + dataDir);
         for (int i = 0; i < 20; i++) {
             appUid = resolveUid("com.tvkit.box");
             if (appUid > 0) break;
@@ -48,15 +69,17 @@ public final class Main {
         }
         log("appUid=" + appUid);
         loadPolicy();
-        // ensure keymap exists (copy default if missing)
-        try {
-            File cfg = new File(DATA_DIR, "keymap.json");
-            if (!cfg.exists()) {
-                byte[] d = readFileBytes("/system/etc/tvkit/keymap.default.json");
-                if (d != null) { writeAtomic(cfg, d, 0644); log("default keymap installed"); }
-            }
-        } catch (Exception e) {}
-        LocalServerSocket srv = new LocalServerSocket(SOCKET);
+        // root mode manages the primary keymap; shell mode leaves it to the app/keyd fallback
+        if (PRIMARY_DATA_DIR.equals(dataDir)) {
+            try {
+                File cfg = new File(dataDir, "keymap.json");
+                if (!cfg.exists()) {
+                    byte[] d = readFileBytes("/system/etc/tvkit/keymap.default.json");
+                    if (d != null) { writeAtomic(cfg, d, 0644); log("default keymap installed"); }
+                }
+            } catch (Exception e) {}
+        }
+        LocalServerSocket srv = new LocalServerSocket(socketName);
         while (true) {
             LocalSocket s = null;
             try {
@@ -72,6 +95,93 @@ public final class Main {
 
     private static void chmod(String path, String mode) {
         try { Runtime.getRuntime().exec(new String[]{"/system/bin/chmod", mode, path}).waitFor(); } catch (Exception ignored) {}
+    }
+
+    private static String chooseDataDir() {
+        String[] candidates = {PRIMARY_DATA_DIR, FALLBACK_DATA_DIR};
+        for (String d : candidates) {
+            try {
+                File dir = new File(d);
+                if (!dir.exists()) dir.mkdirs();
+                if (!dir.isDirectory()) continue;
+                chmod(d, "0711");
+                File probe = new File(dir, ".write-probe-" + android.os.Process.myPid());
+                FileOutputStream fo = new FileOutputStream(probe);
+                fo.write(1);
+                fo.close();
+                probe.delete();
+                return d;
+            } catch (Exception e) {
+                log("dataDir not writable: " + d + " (" + e + ")");
+            }
+        }
+        return FALLBACK_DATA_DIR;
+    }
+
+    private static String remapDataPath(String path, String dir) {
+        if (path == null || dir == null) return null;
+        if (path.equals(PRIMARY_DATA_DIR)) return dir;
+        if (path.startsWith(PRIMARY_DATA_DIR + "/")) return dir + path.substring(PRIMARY_DATA_DIR.length());
+        return null;
+    }
+
+    private static byte[] readWithFallback(String path) {
+        String active = remapDataPath(path, dataDir);
+        if (active != null && !active.equals(path)) {
+            byte[] b = readFileBytes(active);
+            if (b != null) return b;
+        }
+        byte[] b = readFileBytes(path);
+        if (b != null) return b;
+        String fb = remapDataPath(path, FALLBACK_DATA_DIR);
+        if (fb != null && !fb.equals(path) && !fb.equals(active)) return readFileBytes(fb);
+        return null;
+    }
+
+    private static boolean writeWithFallback(String path, byte[] data, int mode) {
+        try { writeAtomic(new File(path), data, mode); return true; } catch (Exception ignored) {}
+        String active = remapDataPath(path, dataDir);
+        if (active != null && !active.equals(path)) {
+            try { writeAtomic(new File(active), data, mode); return true; } catch (Exception ignored) {}
+        }
+        String fb = remapDataPath(path, FALLBACK_DATA_DIR);
+        if (fb != null && !fb.equals(path) && !fb.equals(active)) {
+            try { writeAtomic(new File(fb), data, mode); return true; } catch (Exception ignored) {}
+        }
+        return false;
+    }
+
+    private static PackageManager packageManager() throws Exception {
+        if (sPm != null) return sPm;
+        if (Looper.myLooper() == null) Looper.prepare();
+        Class<?> at = Class.forName("android.app.ActivityThread");
+        Object th = at.getMethod("systemMain").invoke(null);
+        Context ctx = (Context) at.getMethod("getSystemContext").invoke(th);
+        sPm = ctx.getPackageManager();
+        return sPm;
+    }
+
+    private static boolean signatureMatches(String pkg) {
+        try {
+            PackageManager pm = packageManager();
+            Signature[] sigs = null;
+            if (Build.VERSION.SDK_INT >= 28) {
+                PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES);
+                SigningInfo si = pi.signingInfo;
+                if (si != null) sigs = si.hasMultipleSigners() ? si.getApkContentsSigners() : si.getSigningCertificateHistory();
+            } else {
+                PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES);
+                sigs = pi.signatures;
+            }
+            if (sigs == null || sigs.length != 1) return false;
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(sigs[0].toByteArray());
+            StringBuilder sb = new StringBuilder();
+            for (byte b : digest) sb.append(String.format("%02x", b));
+            return TRUSTED_SHA256.equals(sb.toString());
+        } catch (Throwable t) {
+            log("signature check failed: " + t);
+            return false;
+        }
     }
 
     private static int resolveUid(String pkg) {
@@ -122,7 +232,7 @@ public final class Main {
 
     private static void log(String s) {
         synchronized (LOG_LOCK) {
-            try (FileOutputStream fo = new FileOutputStream(LOG, true)) {
+            try (FileOutputStream fo = new FileOutputStream(logPath, true)) {
                 String line = String.valueOf(System.currentTimeMillis() / 1000) + " " + s + "\n";
                 fo.write(line.getBytes(StandardCharsets.UTF_8));
             } catch (Exception ignored) {}
@@ -131,7 +241,7 @@ public final class Main {
 
     private static void loadPolicy() {
         try {
-            byte[] b = readFileBytes(POLICY);
+            byte[] b = readWithFallback(policyPath);
             if (b == null) return;
             String s = new String(b, StandardCharsets.UTF_8);
             Matcher m = Pattern.compile("\"allowed\"\\s*:\\s*\\[([^\\]]*)\\]").matcher(s);
@@ -149,7 +259,7 @@ public final class Main {
             boolean first = true;
             for (int u : allowed) { if (!first) sb.append(','); sb.append(u); first = false; }
             sb.append("]}");
-            writeAtomic(new File(POLICY), sb.toString().getBytes(StandardCharsets.UTF_8), 0600);
+            writeWithFallback(policyPath, sb.toString().getBytes(StandardCharsets.UTF_8), 0600);
         } catch (Exception ignored) {}
     }
 
@@ -213,7 +323,8 @@ public final class Main {
         String[] p = line.split(" ");
         int uid = peerUid(s);
         String cmd = p[0];
-        if ("PING".equals(cmd)) { reply(out, "OK pong"); return; }
+        if ("PING".equals(cmd)) { reply(out, "OK pong uid=" + myUid); return; }
+        if ("WHOAMI".equals(cmd)) { reply(out, "OK " + myUid); return; }
         if (!isAllowed(uid)) {
             log("deny uid=" + uid + " cmd=" + cmd);
             if (!prompted.contains(uid) && uid >= 0) {
@@ -250,14 +361,14 @@ public final class Main {
         } else if ("READ".equals(cmd)) {
             if (p.length < 2) { reply(out, "ERR args"); return; }
             String path = unb64(p[1]);
-            byte[] b = readFileBytes(path);
+            byte[] b = readWithFallback(path);
             if (b == null) { reply(out, "ERR notfound"); return; }
             reply(out, "OK " + android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP));
         } else if ("WRITE".equals(cmd)) {
             if (p.length < 3) { reply(out, "ERR args"); return; }
             String path = unb64(p[1]);
             byte[] b = unb64b(p[2]);
-            writeAtomic(new File(path), b, 0600);
+            if (!writeWithFallback(path, b, 0600)) { reply(out, "ERR write"); return; }
             reply(out, "OK");
         } else if ("ACTION".equals(cmd)) {
             if (p.length < 2) { reply(out, "ERR args"); return; }
@@ -283,15 +394,15 @@ public final class Main {
     private static boolean isAllowed(int uid) {
         if (uid < 0) return false;
         if (uid == 0) return true;
-        if (appUid <= 0) appUid = resolveUid("com.tvkit.box");
-        if (uid == appUid) return true;
         if (denied.contains(uid)) return false;
         if (allowed.contains(uid)) return true;
+        if (appUid <= 0) appUid = resolveUid("com.tvkit.box");
         String pkg = pkgForUid(uid);
-        if ("com.tvkit.box".equals(pkg)) {
+        if ("com.tvkit.box".equals(pkg) && signatureMatches("com.tvkit.box")) {
             if (appUid != uid) { appUid = uid; log("appUid resolved lazily=" + uid); }
             return true;
         }
+        if ("com.tvkit.box".equals(pkg)) log("com.tvkit.box rejected: signature mismatch (uid=" + uid + ")");
         return false;
     }
 

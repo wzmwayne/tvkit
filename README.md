@@ -6,13 +6,14 @@ TVKit 是一套面向 Amlogic S905L3A（UNT403A，Android 14 GSI，armv7 用户�
 
 ## 功能
 
-- **桌面**：上 1/3 大号时间日期 + 右上角“设置”，下方显示已置顶应用；≤6 个为单行居中，>6 个分两行居中（奇数时第一行多一个）；长按 OK/菜单取消置顶；在最后一行按下进入“全部应用”，PgDn 为等效快捷键。
-- **全部应用**：实时刷新（监听包变化广播）；不排除首页已显示的应用；隐藏系统应用；长按 OK/菜单打开应用操作菜单（置顶/取消置顶/应用信息/强行停止/清除数据/卸载）；底部“系统应用”进入独立的系统应用页。焦点为白色反色，置顶项有标记。
-- **激活向导**：首启自动流程（欢迎 3 秒 → 准备校准 3 秒 → 自动开始）；遥控器按键校准（基础键 + 扩展键、跳过黄色、菜单键取消/恢复、写入失败不前进）；网络、时间、设备名、调试步骤。
-- **设置**：独立设置页：网络与 Wi-Fi、时间与时区、遥控器与按键（查看/重置映射）、设备名称、显示与画面（测试图）、桌面偏好（含“显示操作提示”开关）；系统分组含原生设置入口、重新运行向导、重置激活状态；底部工具箱入口。
-- **工具箱**：系统信息、应用管理（强停/停用/启用/清数据/卸载/应用信息）、调试与 Root（ADB 5555、SELinux、rootd 审计/允许列表）、日志、终端、局域网配置、电源。
-- **局域网配置**：内置端口 8067 的局域网 HTTP 服务器；电视页显示二维码与访问地址；手机/电脑上传 APK 直接安装，或上传文件保存到 `/sdcard/Download`；离开页面自动关闭服务器。
-- **受管 root**：`tvrootd`（app_process 守护进程，abstract socket `tvrootd`，按 UID/包名白名单授权）+ `tvsu` 非 setuid 客户端。
+- **桌面 / 启动入口**：`HomeActivity` 同时声明 `HOME`、`LAUNCHER`、`LEANBACK_LAUNCHER`，普通安装后桌面有 TVKit 图标；上 1/3 大号时间日期 + 右上角“设置”，下方显示已置顶应用；≤6 个为单行居中，>6 个分两行居中（奇数时第一行多一个）；长按 OK/菜单取消置顶；在最后一行按下进入“全部应用”，PgDn 为等效快捷键。
+- **全部应用**：实时刷新（监听包变化广播）；不排除首页已显示的应用；隐藏系统应用；同时收录只有 `LEANBACK_LAUNCHER` 的电视应用；长按 OK/菜单打开应用操作菜单（置顶/取消置顶/应用信息/强行停止/清除数据/卸载）；底部“系统应用”进入独立的系统应用页。焦点为白色反色，置顶项有标记。
+- **激活向导**：仅系统模式（rootd 以 root 运行）下首启自动进行；普通安装模式（无 root）始终不进入向导。系统模式下按可用服务跳过缺失的校准/调试步骤。
+- **设置**：独立设置页：网络与 Wi-Fi、时间与时区、遥控器与按键（查看/重置映射）、设备名称、显示与画面（测试图）、桌面偏好（含“显示操作提示”开关）；系统分组含原生设置入口，系统模式额外显示重新运行向导/重置激活状态；底部工具箱入口。普通模式会自动回退系统设置页或本地保存。
+- **工具箱**：系统信息（标准 API 始终可用，rootd 可用时追加运行信息）、应用管理（强停/停用/启用/清数据/卸载/应用信息，先尝试 rootd，失败回退系统应用信息/卸载界面）、调试与 Root、日志、终端、局域网配置、电源（均会先尝试 rootd，失败明确报错）。
+- **局域网配置**：内置端口 8067 的局域网 HTTP 服务器；电视页显示二维码与访问地址；上传 APK 先尝试 rootd `pm install`，失败回退系统安装器；上传文件先尝试 rootd 保存，失败回退 MediaStore（Android 10+）或公开 Download 目录（旧系统）；离开页面自动关闭服务器。
+- **受管 root**：`tvrootd`（app_process 守护进程，abstract socket `tvrootd`）；默认只对包名 `com.tvkit.box` 且签名匹配 TVKit 证书的 UID 自动授权，其他 UID 走允许/拒绝/询问；支持 root 与 shell 两种运行身份（shell 模式自动使用 `/data/local/tmp/tvkit` 数据目录与 keymap 回退路径）；另含 `tvsu` 非 setuid 客户端。
+- **兼容性**：最低支持 Android 4.4（API 19），targetSdk 34。Android 10+ 使用 MediaStore Downloads；Android 7-9 使用公开 Download 目录（运行时存储权限）；Android 4.4-6 安装回退使用 file URI。
 - **按键代理**：`tvkeyd`（EVIOCGRAB 抓取输入设备 + uinput 虚拟键盘 `tvkey`，配置文件 `/data/system/tvkit/keymap.json`，与 App 协作校准/热重载）。
 - **WebView 更新**：镜像内置 Thorium WebView 159（arm32，系统应用），通过优先级 9999 的覆盖层注册提供者；**AOSP WebView 已从镜像移除，系统只保留 Thorium 一个 WebView 实现**。详见 [docs/WEBVIEW.md](docs/WEBVIEW.md)。
 - **启动素材**：`tools/gen_boot_assets.py` 生成方型开机 Logo 和 1080p 启动动画。
@@ -150,9 +151,20 @@ bash tools/rekey_keystore.sh build/tvkit.keystore tvkit
 
 见 [docs/NOFLASH_INSTALL.md](docs/NOFLASH_INSTALL.md)：支持 `adb root` 写入 `/system`（推荐、恢复出厂仍保留）、纯 `/data` 运行（不改系统）、Magisk/KernelSU 模块等方案，也包含 `tvkit/tools/install_noflash.sh` 脚本用法。
 
+## 普通 APK 安装（无 root）
+
+```bash
+adb install -r tvkit/build/TVKit.apk
+```
+
+- 桌面/应用列表出现 TVKit 图标，可直接启动；普通模式不会自动进入激活向导。
+- 可用：应用浏览/置顶/应用信息/系统卸载、系统信息、网络/时间/设备名（自动回退系统设置或本地保存）、局域网传文件、通过系统安装器安装 APK。
+- rootd 专属操作会先尝试执行；失败后回退到系统界面或明确报错。
+- 若以 shell 身份运行 `tvrootd`（见 NOFLASH_INSTALL 方案 E），还可获得 shell 能做的静默安装/卸载、强停/清数据、设置、Wi-Fi、日志等能力。
+
 ## Root 与 su（建议）
 
-TVKit 自带受管 root：`tvrootd` 守护进程 + `tvsu` 客户端（非 setuid，通过 abstract socket `tvrootd` 按白名单授权并审计）。**建议用本项目的 `tvsu` 替换系统原有的 `su`**：把 `tvsu` 放到原 `su` 路径（如 `/system/xbin/su` 或 `/system/bin/su`，`chmod 755`），并移除原 su（保留一份 `su.orig` 备份以便救援）。`tvsu` 兼容 `su -c "cmd"` 与 `su 0 cmd` 形式，这样依赖 `su` 的应用/脚本也会统一走 TVKit 的受管 root 与审计。详细步骤与风险提示见 [docs/NOFLASH_INSTALL.md](docs/NOFLASH_INSTALL.md)。
+TVKit 自带受管 root：`tvrootd` 守护进程 + `tvsu` 客户端（非 setuid，通过 abstract socket `tvrootd` 按白名单授权并审计）。默认授权收紧为“包名 `com.tvkit.box` 且签名匹配 TVKit 证书”，其他 UID 需授权；同时支持以 shell 身份运行 rootd 作为无 root 退路。**建议用本项目的 `tvsu` 替换系统原有的 `su`**：把 `tvsu` 放到原 `su` 路径（如 `/system/xbin/su` 或 `/system/bin/su`，`chmod 755`），并移除原 su（保留一份 `su.orig` 备份以便救援）。`tvsu` 兼容 `su -c "cmd"` 与 `su 0 cmd` 形式，这样依赖 `su` 的应用/脚本也会统一走 TVKit 的受管 root 与审计。详细步骤与风险提示见 [docs/NOFLASH_INSTALL.md](docs/NOFLASH_INSTALL.md)。
 
 ## GitHub CI 发布
 

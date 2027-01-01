@@ -10,7 +10,7 @@ public class NetworkActivity extends Activity {
     private NetworkScreen screen;
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setStatusBarColor(Color.BLACK);
+        UiUtil.setStatusBarBlack(this);
         TvPage p = new TvPage(this, "网络与 Wi-Fi");
         setContentView(p.root);
         screen = new NetworkScreen(this, p.body);

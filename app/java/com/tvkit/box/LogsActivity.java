@@ -29,7 +29,7 @@ public class LogsActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setStatusBarColor(Color.BLACK);
+        UiUtil.setStatusBarBlack(this);
         TvPage page = new TvPage(this, "日志");
         setContentView(page.root);
         page.body.addView(TvUi.text(this, "选择日志来源（需要 rootd）：", TvUi.MUTED, 14));
@@ -65,7 +65,6 @@ public class LogsActivity extends Activity {
     }
 
     private void load() {
-        if (!RootClient.available()) { output.setText("rootd 未运行，无法读取日志。"); return; }
         output.setText("加载中…");
         final String src = source;
         final int idx = java.util.Arrays.asList(SOURCES).indexOf(src);

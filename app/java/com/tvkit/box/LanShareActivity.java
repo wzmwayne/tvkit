@@ -1,8 +1,11 @@
 package com.tvkit.box;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -33,6 +36,7 @@ public class LanShareActivity extends Activity {
     private LanServer server;
     private TextView statusView, urlView, recentView;
     private TextView taskTitle, taskMeta;
+    private TextView installPermBtn, storagePermBtn;
     private View taskFill, taskRest;
     private ImageView qrView;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -41,11 +45,23 @@ public class LanShareActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setStatusBarColor(Color.BLACK);
+        UiUtil.setStatusBarBlack(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         TvPage page = new TvPage(this, "局域网配置");
         setContentView(page.root);
         page.body.addView(TvUi.text(this, "在手机/电脑浏览器扫码或打开地址，上传 APK 安装或发送文件到 Download。上传时这里会显示进度与速度，离开本页后服务器自动关闭。", TvUi.MUTED, 14));
+        boolean rd = RootClient.available();
+        int rdUid = rd ? RootClient.uid() : -1;
+        String modeText;
+        if (!rd) {
+            modeText = "当前：普通模式（未连接 rootd）。上传 APK 使用系统安装器；文件保存到 Download。";
+        } else if (rdUid == 0) {
+            modeText = "当前：系统模式（rootd 以 root 运行）。上传 APK 优先直接安装，失败回退系统安装器；文件优先由 rootd 保存，失败回退系统 Download。";
+        } else {
+            modeText = "当前：rootd 以 uid " + rdUid + " 运行（shell 退路）。会先尝试 root 方式安装/保存，失败自动回退系统安装器/MediaStore。";
+        }
+        page.body.addView(TvUi.text(this, modeText, TvUi.FG, 14));
+        page.body.addView(TvUi.text(this, "设备名：" + DeviceNames.current(this), TvUi.MUTED, 13));
         page.body.addView(TvUi.space(this, 14));
 
         LinearLayout row = new LinearLayout(this);
@@ -75,11 +91,26 @@ public class LanShareActivity extends Activity {
         urlView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         info.addView(urlView);
         info.addView(TvUi.space(this, 10));
-        info.addView(TvUi.text(this, "① 上传 APK：校验后通过 rootd 安装\n② 上传文件：保存到 /sdcard/Download", TvUi.MUTED, 14));
+        info.addView(TvUi.text(this, rd
+                ? "① 上传 APK：校验后先尝试 rootd 安装，失败回退系统安装器\n② 上传文件：优先保存到 Download，失败回退系统 Download"
+                : "① 上传 APK：校验后打开系统安装器（需在电视确认）\n② 上传文件：保存到系统 Download", TvUi.MUTED, 14));
         info.addView(TvUi.space(this, 12));
         TextView refresh = TvUi.control(this, "刷新网络 / 重启服务");
         refresh.setOnClickListener(v -> { stopServer(); startServer(); });
         info.addView(refresh);
+        if (!ApkInstaller.canRequestPackageInstalls(this)) {
+            info.addView(TvUi.space(this, 6));
+            installPermBtn = TvUi.control(this, "允许安装未知应用");
+            installPermBtn.setOnClickListener(v -> { if (!UiUtil.openUnknownAppSources(this)) UiUtil.openNativeSettings(this); });
+            info.addView(installPermBtn);
+        }
+        if (Build.VERSION.SDK_INT >= 23 && Build.VERSION.SDK_INT < 29 && !UiUtil.hasLegacyStoragePermission(this)) {
+            info.addView(TvUi.space(this, 6));
+            storagePermBtn = TvUi.control(this, "授予存储权限");
+            storagePermBtn.setOnClickListener(v -> requestStoragePermission());
+            info.addView(storagePermBtn);
+            requestStoragePermission();
+        }
         info.addView(TvUi.space(this, 12));
         info.addView(TvUi.text(this, "最近上传", TvUi.MUTED, 13));
         info.addView(TvUi.space(this, 4));
@@ -120,6 +151,27 @@ public class LanShareActivity extends Activity {
     @Override protected void onStart() { super.onStart(); startServer(); }
     @Override protected void onStop() { super.onStop(); stopServer(); }
     @Override protected void onDestroy() { super.onDestroy(); stopServer(); }
+
+    @Override protected void onResume() {
+        super.onResume();
+        refreshPermissionButtons();
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        refreshPermissionButtons();
+    }
+
+    private void requestStoragePermission() {
+        if (Build.VERSION.SDK_INT >= 23 && Build.VERSION.SDK_INT < 29) {
+            try { requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 7001); } catch (Exception ignored) {}
+        }
+    }
+
+    private void refreshPermissionButtons() {
+        if (installPermBtn != null) installPermBtn.setVisibility(ApkInstaller.canRequestPackageInstalls(this) ? View.GONE : View.VISIBLE);
+        if (storagePermBtn != null) storagePermBtn.setVisibility(UiUtil.hasLegacyStoragePermission(this) ? View.GONE : View.VISIBLE);
+    }
 
     private void startServer() {
         if (server != null) return;

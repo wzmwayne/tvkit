@@ -46,6 +46,20 @@ public final class RootClient {
         try { return raw("PING").startsWith("OK"); } catch (Exception e) { return false; }
     }
 
+    /** UID of the running tvrootd (0 = root, 2000 = shell), or -1 when unavailable. */
+    public static int uid() {
+        try {
+            String r = raw("WHOAMI");
+            if (r != null && r.startsWith("OK ")) return Integer.parseInt(r.substring(3).trim());
+        } catch (Exception ignored) {}
+        return -1;
+    }
+
+    /** True only when tvrootd itself runs as real root. Shell-mode rootd is intentionally not root. */
+    public static boolean isRoot() {
+        return uid() == 0;
+    }
+
     private static String decodeOk(String resp) throws IOException {
         if (resp.startsWith("OK ")) return unb64(resp.substring(3));
         if (resp.equals("OK")) return "";

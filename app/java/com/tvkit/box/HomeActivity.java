@@ -65,8 +65,9 @@ public class HomeActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setStatusBarColor(Color.BLACK);
-        if (!isProvisioned()) {
+        UiUtil.setStatusBarBlack(this);
+        // Normal (non-root) installs never enter the activation wizard.
+        if (!isProvisioned() && RootClient.isRoot() && !HomePrefs.setupDone(this)) {
             startActivity(new Intent(this, WizardActivity.class));
             finish();
             return;
@@ -114,7 +115,10 @@ public class HomeActivity extends Activity {
     }
 
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK) return true;
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (!isDefaultHome()) { finish(); return true; }
+            return true;
+        }
         if (keyCode == KeyEvent.KEYCODE_PAGE_DOWN) {
             startActivity(new Intent(this, AllAppsActivity.class));
             return true;
@@ -362,5 +366,17 @@ public class HomeActivity extends Activity {
         if (rowsBox == null || rowsBox.getChildCount() == 0) return;
         final View target = rowsBox.getChildAt(0);
         rowsBox.post(() -> { if (target.getParent() != null) target.requestFocus(); });
+    }
+
+    private boolean isDefaultHome() {
+        try {
+            Intent i = new Intent(Intent.ACTION_MAIN);
+            i.addCategory(Intent.CATEGORY_HOME);
+            android.content.pm.ResolveInfo ri = getPackageManager()
+                    .resolveActivity(i, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+            return ri != null && ri.activityInfo != null && getPackageName().equals(ri.activityInfo.packageName);
+        } catch (Exception e) {
+            return true;
+        }
     }
 }

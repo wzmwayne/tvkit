@@ -42,7 +42,7 @@ public class DebugScreen {
         swSe.setOnCheckedChangeListener((b, v) -> runSh(v ? "setenforce 0; getenforce" : "setenforce 1; getenforce"));
         body.addView(swSe);
         body.addView(TvUi.space(host, 10));
-        body.addView(TvUi.text(host, "开关立即生效；状态显示在上方。", TvUi.MUTED, 13));
+        body.addView(TvUi.text(host, "会先尝试通过 rootd 执行；失败时保留实际状态并提示。", TvUi.MUTED, 13));
     }
 
     public void refreshStatus() {
@@ -50,7 +50,8 @@ public class DebugScreen {
     }
 
     private String statusText() {
-        String r = RootClient.available() ? "rootd：运行中" : "rootd：未运行";
+        int uid = RootClient.uid();
+        String r = uid < 0 ? "rootd：未运行" : (uid == 0 ? "rootd：运行中（root）" : "rootd：运行中（uid " + uid + "，shell 退路）");
         String k = KeydClient.available() ? "keyd：运行中" : "keyd：未运行";
         String se = "";
         try { se = UiUtil.stripRc(RootClient.sh("getenforce")).trim(); } catch (Exception ignored) {}
@@ -65,7 +66,7 @@ public class DebugScreen {
             ui.post(() -> {
                 if (host.isFinishing()) return;
                 Toast.makeText(host, UiUtil.abbreviate(UiUtil.stripRc(fo), 120), Toast.LENGTH_LONG).show();
-                refreshStatus();
+                render();
             });
         }, "debug-sh").start();
     }

@@ -16,7 +16,7 @@ public class DebugActivity extends Activity {
     private DebugScreen screen;
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setStatusBarColor(Color.BLACK);
+        UiUtil.setStatusBarBlack(this);
         TvPage p = new TvPage(this, "调试与 Root");
         setContentView(p.root);
         screen = new DebugScreen(this, p.body);

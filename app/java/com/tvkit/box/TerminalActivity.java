@@ -28,7 +28,7 @@ public class TerminalActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setStatusBarColor(Color.BLACK);
+        UiUtil.setStatusBarBlack(this);
         page = new TvPage(this, "终端");
         setContentView(page.root);
         page.body.addView(TvUi.text(this, "内嵌 root shell（通过 rootd 执行）。", TvUi.MUTED, 13));
@@ -66,7 +66,6 @@ public class TerminalActivity extends Activity {
     private void exec() {
         String cmd = input.getText().toString().trim();
         if (cmd.isEmpty()) return;
-        if (!RootClient.available()) { append("$ " + cmd + "\nrootd 未运行\n"); return; }
         input.setText("");
         runBtn.setEnabled(false);
         append("$ " + cmd + "\n");
@@ -78,7 +77,7 @@ public class TerminalActivity extends Activity {
             final String fo = out;
             ui.post(() -> {
                 if (isFinishing()) return;
-                append(fo.endsWith("\n") || fo.isEmpty() ? fo : fo + "\n");
+                append(fo.endsWith("\n") || fo.isEmpty() ? (fo.isEmpty() ? "(无输出)\n" : fo) : fo + "\n");
                 runBtn.setEnabled(true);
                 page.scroll.post(() -> page.scroll.fullScroll(View.FOCUS_DOWN));
             });

@@ -21,7 +21,7 @@ public class ToolboxActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setStatusBarColor(Color.BLACK);
+        UiUtil.setStatusBarBlack(this);
         page = new TvPage(this, "工具箱");
         setContentView(page.root);
         String p = getIntent() == null ? null : getIntent().getStringExtra("panel");
@@ -60,6 +60,12 @@ public class ToolboxActivity extends Activity {
     }
 
     private void renderHome() {
+        int uid = RootClient.uid();
+        String mode = uid == 0 ? "当前：系统模式（rootd 以 root 运行）"
+                : (uid > 0 ? "当前：rootd 以 uid " + uid + " 运行（shell 退路，部分操作可能被拒绝）"
+                : "当前：普通模式（未连接 rootd，操作会先尝试再回退/报错）");
+        page.body.addView(TvUi.text(this, mode, TvUi.MUTED, 13));
+        page.body.addView(TvUi.space(this, 8));
         addRow("系统信息", v -> { panel = "info"; render(); });
         addRow("应用管理", v -> startActivity(new Intent(this, AppManagerActivity.class)));
         addRow("调试与 Root", v -> startActivity(new Intent(this, DebugActivity.class)));
@@ -76,18 +82,37 @@ public class ToolboxActivity extends Activity {
         sb.append("Android：").append(Build.VERSION.RELEASE).append(" / API ").append(Build.VERSION.SDK_INT).append('\n');
         sb.append("指纹：").append(Build.FINGERPRINT).append('\n');
         sb.append("内核：").append(System.getProperty("os.version")).append('\n');
-        sb.append("ABI：").append(String.join(", ", Build.SUPPORTED_ABIS)).append('\n');
+        sb.append("ABI：").append(UiUtil.abiSummary()).append('\n');
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (am != null) {
+                android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+                am.getMemoryInfo(mi);
+                sb.append("内存：").append(android.text.format.Formatter.formatShortFileSize(this, mi.totalMem))
+                        .append("（可用 ").append(android.text.format.Formatter.formatShortFileSize(this, mi.availMem)).append("）\n");
+            }
+        } catch (Exception ignored) {}
+        try {
+            android.os.StatFs d = new android.os.StatFs(android.os.Environment.getDataDirectory().getPath());
+            sb.append("数据分区：").append(android.text.format.Formatter.formatShortFileSize(this, d.getTotalBytes()))
+                    .append("（可用 ").append(android.text.format.Formatter.formatShortFileSize(this, d.getAvailableBytes())).append("）\n");
+        } catch (Exception ignored) {}
+        try {
+            android.os.StatFs s = new android.os.StatFs("/system");
+            sb.append("系统分区：").append(android.text.format.Formatter.formatShortFileSize(this, s.getTotalBytes()))
+                    .append("（可用 ").append(android.text.format.Formatter.formatShortFileSize(this, s.getAvailableBytes())).append("）\n");
+        } catch (Exception ignored) {}
         try {
             String out = UiUtil.stripRc(RootClient.sh("cat /proc/meminfo | head -3; echo ---; df -h /data /system 2>/dev/null; echo ---; getprop ro.board.platform"));
-            sb.append("\n--- 运行信息 ---\n").append(out);
-        } catch (Exception e) { sb.append("\n(rootd 不可用：").append(e.getMessage()).append(')'); }
+            sb.append("\n--- rootd 运行信息 ---\n").append(out);
+        } catch (Exception e) { sb.append("\n（rootd 运行信息不可用：").append(e.getMessage()).append("）"); }
         TextView t = TvUi.text(this, sb.toString(), TvUi.FG, 14);
         t.setLineSpacing(TvUi.dp(this, 4), 1f);
         page.body.addView(t);
     }
 
     private void renderPower() {
-        page.body.addView(TvUi.text(this, "重启 / 关机 / 进入 Recovery 需要 rootd。", TvUi.MUTED, 14));
+        page.body.addView(TvUi.text(this, "重启 / 关机 / 进入 Recovery 会先尝试通过 rootd 执行；失败时会明确提示。", TvUi.MUTED, 14));
         page.body.addView(TvUi.space(this, 10));
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);

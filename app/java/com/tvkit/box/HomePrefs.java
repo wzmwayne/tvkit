@@ -26,6 +26,10 @@ public final class HomePrefs {
     public static boolean hintsEnabled(Context c) { return prefs(c).getBoolean("hints", true); }
     public static void setHintsEnabled(Context c, boolean v) { prefs(c).edit().putBoolean("hints", v).apply(); }
 
+    /** Local wizard-completed marker so a non-root install can never loop back into setup. */
+    public static boolean setupDone(Context c) { return prefs(c).getBoolean("setup_done", false); }
+    public static void setSetupDone(Context c, boolean v) { prefs(c).edit().putBoolean("setup_done", v).apply(); }
+
     public static String key(String pkg, String cls) { return pkg + "/" + cls; }
 
     /** Ordered pinned app keys ("package/activity"). */

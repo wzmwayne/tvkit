@@ -11,7 +11,7 @@ public class KeyCalibrationActivity extends Activity {
     private KeyCalibrationController controller;
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setStatusBarColor(Color.BLACK);
+        UiUtil.setStatusBarBlack(this);
         TvPage p = new TvPage(this, "遥控器与按键");
         setContentView(p.root);
         boolean auto = getIntent() != null && getIntent().getBooleanExtra("autostart", false);

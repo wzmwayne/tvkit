@@ -65,6 +65,10 @@ public class NetworkScreen {
         TextView connect = TvUi.solid(host, "连接");
         connect.setOnClickListener(v -> connectWifi());
         body.addView(connect);
+        body.addView(TvUi.space(host, 8));
+        TextView sys = TvUi.control(host, "打开系统 Wi-Fi 设置");
+        sys.setOnClickListener(v -> UiUtil.openWifiSettings(host));
+        body.addView(sys);
     }
 
     public void refreshStatus() {
@@ -72,20 +76,10 @@ public class NetworkScreen {
     }
 
     private String netSummary() {
-        ConnectivityManager cm = (ConnectivityManager) host.getSystemService(Activity.CONNECTIVITY_SERVICE);
-        if (cm == null) return "无法获取网络状态";
-        Network n = cm.getActiveNetwork();
-        if (n == null) return "当前状态：未联网";
-        NetworkCapabilities c = cm.getNetworkCapabilities(n);
-        if (c == null) return "当前状态：未联网";
-        boolean ok = c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
-        String t = c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "Wi-Fi"
-                : c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ? "有线" : "其它";
-        return "当前状态：" + t + (ok ? "，互联网可用" : "，无互联网");
+        return UiUtil.networkSummary(host);
     }
 
     private void scanWifi() {
-        if (!RootClient.available()) { wifiMsg.setText("rootd 未运行，无法扫描"); return; }
         wifiMsg.setText("扫描中…");
         new Thread(() -> {
             try {
@@ -117,7 +111,7 @@ public class NetworkScreen {
                     }
                 });
             } catch (Exception e) {
-                ui.post(() -> { if (wifiMsg != null) wifiMsg.setText("扫描失败：" + e.getMessage()); });
+                ui.post(() -> { if (wifiMsg != null) wifiMsg.setText("扫描失败：" + e.getMessage() + "（可用系统 Wi-Fi 设置）"); });
             }
         }, "wifi-scan").start();
     }
@@ -126,7 +120,6 @@ public class NetworkScreen {
         final String ssid = wifiSsid.getText().toString().trim();
         final String pwd = wifiPwd.getText().toString();
         if (ssid.isEmpty()) { wifiMsg.setText("请先填写或选择 SSID"); return; }
-        if (!RootClient.available()) { wifiMsg.setText("rootd 未运行，无法连接"); return; }
         wifiMsg.setText("连接中…");
         new Thread(() -> {
             try {
@@ -149,7 +142,7 @@ public class NetworkScreen {
                     if (fok && netStatus != null) netStatus.setText(netSummary());
                 });
             } catch (Exception e) {
-                ui.post(() -> { if (wifiMsg != null) wifiMsg.setText("连接失败：" + e.getMessage()); });
+                ui.post(() -> { if (wifiMsg != null) wifiMsg.setText("连接失败：" + e.getMessage() + "（可用系统 Wi-Fi 设置）"); });
             }
         }, "wifi-connect").start();
     }
