@@ -2,9 +2,9 @@
 
 ## 现状
 
-- 原包内置 AOSP WebView：`com.android.webview` 116.0.5845.195（armv7a，`/system/product/app/webview/webview.apk`）
-- 本镜像新增：`com.thorium.webview` **Thorium WebView 159.0.8154.74**（arm32，来自 https://github.com/gz83/thorium 的 `SystemWebView_arm32.apk`，`/system/product/app/ThoriumWebView/ThoriumWebView.apk`）
-- 当前/首选 WebView：`com.thorium.webview` 159.0.8154.74；旧 AOSP 116 保留为回退实现
+- 已移除：原包内置的 AOSP WebView `com.android.webview` 116.0.5845.195（`/system/product/app/webview/` 整目录、fs_config 与 file_contexts 条目均已删除）
+- 当前唯一 WebView：`com.thorium.webview` **Thorium WebView 159.0.8154.74**（arm32，来自 https://github.com/gz83/thorium 的 `SystemWebView_arm32.apk`，`/system/product/app/ThoriumWebView/ThoriumWebView.apk`）
+- 设备上只有 Thorium 一个提供者，系统与所有应用都被强制使用它
 
 ## 为什么需要覆盖层
 
@@ -13,7 +13,7 @@
 `tools/webview/` 提供本项目的覆盖层源码：
 
 - `AndroidManifest.xml`：package `com.tvkit.thorium.overlay`，`targetPackage="android"`，`isStatic="true"`，**priority=9999**
-- `res/xml/config_webview_packages.xml`：保留 `com.android.webview`，新增 `com.thorium.webview` 及其签名证书（`<signature>`）
+- `res/xml/config_webview_packages.xml`：只注册 `com.thorium.webview` 及其签名证书（`<signature>`），不再列出 `com.android.webview`
 - `build_webview_overlay.sh`：用 aapt2 + apksigner 重建覆盖层 APK
 
 重建并集成：
@@ -38,6 +38,6 @@ adb shell cmd webviewupdate set-webview-implementation com.thorium.webview
 
 ## 备注
 
-- 旧 `com.android.webview` 116 保留作回退；因为 Thorium 的 versionCode（815407400）高于 AOSP 的 584519500 且两者均 `availableByDefault`，全新 data 下系统会自动优先选择 Thorium。
+- `com.android.webview` 已从镜像删除；不再提供 AOSP 回退。Thorium 是唯一注册且唯一安装的 WebView 实现。
 - 也测试过 Mulch WebView（`us.spotco.mulch_wv` 131）：其官方覆盖层 targetSdk 过低且优先级不足；用 priority=9999 重建覆盖层同样可注册。最终镜像采用用户提供的 Thorium arm32。
 - Thorium WebView APK 是预编译二进制，不随源码仓库分发；许可信息见 `THIRD_PARTY_NOTICES.md`。

@@ -5,11 +5,11 @@
 ## 版本与内容
 
 - 名称：TVKit_L3A14（S905L3A / UNT403A / Android 14 GSI，基于网络流传的第三方底包修改）
-- 构建时间：2026-12-29
+- 构建时间：2027-01-01（内含 TVKit 1.0.1）
 - 主要改动：
   - 删除 Google 激活向导/谷歌桌面、PHH 旧 `/system/xbin/su` 等不必要组件
-  - 内置 TVKit（桌面/向导/设置/工具箱/受管 root/tvkeyd 按键代理）
-  - 系统内置 Thorium WebView 159（arm32）与对应提供者覆盖层（旧 AOSP WebView 116 保留回退）
+  - 内置 TVKit 1.0.1（桌面置顶与两行布局、应用操作菜单、提示开关/向导/设置/工具箱/受管 root/tvkeyd 按键代理）
+  - 系统仅保留 Thorium WebView 159（arm32）与对应提供者覆盖层；AOSP WebView 已从镜像移除
   - 新开机 Logo 与启动动画；system 分区扩展并重新打包
 - 底包与第三方组件（Amlogic 固件、Android/GSI、原厂/厂商应用、第三方应用等）版权归各自权利人所有；本项目仅提供修改部分与整合打包，非官方版本。
 
@@ -29,7 +29,7 @@
 - 项目页：https://sourceforge.net/projects/tvkit/
 - 文件名：`TVKit_L3A14.7z`（内含 `TVKit_L3A14.img`）
 - 固件说明 README（SourceForge 同目录）：https://downloads.sourceforge.net/project/tvkit/firmware/README.txt
-- 上传时间：2026-12-29；远端文件大小 721,415,453 B（与本地一致），Content-Type `application/x-7z-compressed`。
+- 上传时间：新镜像（已移除 AOSP WebView）已构建，待上传 SourceForge；上传后更新本行。
 
 说明：
 - huang1111 等小众网盘适合国内分享，但服务规模较小、长期稳定性有限，建议保留 SourceForge 备用镜像并保存好本地压缩包。
@@ -40,8 +40,8 @@
 
 | 文件 | 大小 | SHA256 | MD5 |
 |---|---|---|---|
-| `TVKit_L3A14.7z` | 721,415,453 B（约 688 MB） | `70bc974508e883dac99100cccb64407a45f9e37d43af0bfc8d336dc60d43c027` | `99eee83f3eff1eca3a8efcc7aadb9834` |
-| `TVKit_L3A14.img`（解压后） | 2,346,257,276 B（约 2.2 GB） | `ce3f71d8d7e633fbb9d4e1907d584a36499a9ebee4f9be40ebf22333f0b02345` | `c04b54bc2093dd8f595f38ccfa1935f4` |
+| `TVKit_L3A14.7z` | 675,540,292 B（约 645 MiB） | `d78ea974e421dc9afb6ca37e6a4880dcfb5f6d6116885fb05460741f7e4b97ad` | `fe9c159e434ffd7a3f816c0b9abfba82` |
+| `TVKit_L3A14.img`（解压后） | 2,346,257,276 B（约 2.2 GiB） | `0e4a9b2585211b365bb2179bc6d273bd77df4ce4677aba82fef7a4a95cf9a407` | `cf3e1c338c24ec387d658894cf6991a4` |
 
 ## 刷机
 

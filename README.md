@@ -14,7 +14,7 @@ TVKit 是一套面向 Amlogic S905L3A（UNT403A，Android 14 GSI，armv7 用户�
 - **局域网配置**：内置端口 8067 的局域网 HTTP 服务器；电视页显示二维码与访问地址；手机/电脑上传 APK 直接安装，或上传文件保存到 `/sdcard/Download`；离开页面自动关闭服务器。
 - **受管 root**：`tvrootd`（app_process 守护进程，abstract socket `tvrootd`，按 UID/包名白名单授权）+ `tvsu` 非 setuid 客户端。
 - **按键代理**：`tvkeyd`（EVIOCGRAB 抓取输入设备 + uinput 虚拟键盘 `tvkey`，配置文件 `/data/system/tvkit/keymap.json`，与 App 协作校准/热重载）。
-- **WebView 更新**：镜像内置 Thorium WebView 159（arm32，系统应用），通过优先级 9999 的覆盖层注册提供者；旧 AOSP WebView 116 保留回退。详见 [docs/WEBVIEW.md](docs/WEBVIEW.md)。
+- **WebView 更新**：镜像内置 Thorium WebView 159（arm32，系统应用），通过优先级 9999 的覆盖层注册提供者；**AOSP WebView 已从镜像移除，系统只保留 Thorium 一个 WebView 实现**。详见 [docs/WEBVIEW.md](docs/WEBVIEW.md)。
 - **启动素材**：`tools/gen_boot_assets.py` 生成方型开机 Logo 和 1080p 启动动画。
 
 ## 目录
